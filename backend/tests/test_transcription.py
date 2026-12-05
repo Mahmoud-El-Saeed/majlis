@@ -280,7 +280,7 @@ async def test_worker_stores_raw_and_corrected_and_bumps_version(
     }
     models = {row.purpose: row.model for row in usage}
     assert models[LlmPurpose.transcription] == get_settings().TRANSCRIBE_MODEL
-    assert models[LlmPurpose.correction] == "llama-3.3-70b-versatile"
+    assert models[LlmPurpose.correction] == get_settings().GROQ_FAST_MODEL
 
 
 async def test_worker_keeps_raw_text_when_correction_has_no_quota(
@@ -543,6 +543,35 @@ async def test_worker_falls_back_to_raw_when_correction_output_is_malformed(
     assert lesson.transcript_raw == "نص خام"
     assert lesson.transcript_voice == "نص خام"
     assert [row.text for row in await _captions(lesson_id)] == ["نص خام"]
+
+
+async def test_worker_keeps_raw_when_fast_model_is_unconfigured(
+    client, fake_storage, fake_queue, monkeypatch
+):
+    """An unconfigured GROQ_FAST_MODEL is a correction outage, not a job
+    failure: model resolution happens inside _correct's best-effort try, so
+    the raw Whisper text is kept and no correction call is attempted."""
+    monkeypatch.setenv("GROQ_FAST_MODEL", "")
+    await create_llm_key(secret="gsk_aaaa-1111")
+    _, lesson_id, job_id = await _uploaded_lesson(client, fake_storage, fake_queue)
+
+    async with open_db_session() as db:
+        await process_transcription(
+            db,
+            lesson_id=lesson_id,
+            job_id=job_id,
+            storage=fake_storage,
+            clients={"groq": _provider(corrected=["مصحح"], raw=["نص خام"])},
+            chunk_runner=_chunk_runner([10]),
+        )
+
+    lesson = await _lesson_row(lesson_id)
+    assert lesson.transcription_status == TranscriptionStatus.ready
+    assert lesson.transcript_raw == "نص خام"
+    assert lesson.transcript_voice == "نص خام"
+    async with open_db_session() as db:
+        purposes = {row.purpose for row in (await db.execute(select(LlmUsageLog))).scalars()}
+    assert purposes == {LlmPurpose.transcription}
 
 
 async def test_concurrent_confirm_enqueues_exactly_one_job(

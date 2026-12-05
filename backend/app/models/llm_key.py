@@ -64,7 +64,9 @@ ATTEMPTED_OUTCOMES = frozenset(
 
 class LlmApiKey(Base):
     """One provider credential. The secret is Fernet ciphertext; only the
-    last four plaintext characters are kept for display."""
+    last four plaintext characters are kept for display. Model names are
+    deployment configuration (resolved per provider/role), not vault data:
+    a credential works for every model its provider offers."""
 
     __tablename__ = "llm_api_keys"
 
@@ -73,7 +75,6 @@ class LlmApiKey(Base):
         SQLEnum(LlmProvider, name="llm_provider", native_enum=True, validate_strings=True),
         index=True,
     )
-    model: Mapped[str] = mapped_column(String(120))
     encrypted_key: Mapped[str] = mapped_column(Text)
     key_hint: Mapped[str] = mapped_column(String(4))
     weight: Mapped[int] = mapped_column(Integer, default=1, server_default="1")

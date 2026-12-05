@@ -146,6 +146,14 @@ class Settings(BaseSettings):
     LLM_HTTP_TIMEOUT_SEC: float = 20.0
     LLM_PROBE_MAX_TOKENS: int = 8
     RATE_LIMIT_LLM_TEST_PER_MIN: int = 10
+    # Model names are configuration, not vault data (a key row carries only
+    # its provider): fast = light chat (probe/correction), strong = long-
+    # context generation (tickets 04/05), embedding = Gemini embedContent.
+    GROQ_FAST_MODEL: str = "openai/gpt-oss-20b"
+    GROQ_STRONG_MODEL: str = ""
+    OPENROUTER_FAST_MODEL: str = "stealth/tinsel-alpha"
+    OPENROUTER_STRONG_MODEL: str = ""
+    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
     # Ticket 02 follow-up: lesson audio upload-url + confirm/retry, per
     # authenticated user (confirm/retry enqueue billable transcription work).
     RATE_LIMIT_UPLOAD_PER_MIN: int = 5

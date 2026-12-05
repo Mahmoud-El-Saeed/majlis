@@ -5,10 +5,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { VaultPage } from '../Vault'
 import { ToastProvider } from '../../components/Toast'
 
+const USED_MODEL = 'llama-3.3-70b-versatile'
+
 const KEY = {
   id: 'K1',
   provider: 'groq',
-  model: 'llama-3.3-70b-versatile',
   key_hint: '1234',
   weight: 1,
   is_active: true,
@@ -51,8 +52,10 @@ describe('admin vault', () => {
 
     renderVault()
 
-    expect(await screen.findByText(/llama-3\.3-70b-versatile/)).toBeInTheDocument()
+    expect(await screen.findByText(/groq/)).toBeInTheDocument()
     expect(screen.getByText(/••••1234/)).toBeInTheDocument()
+    // Model names are configuration, not per-key data: nothing to show here.
+    expect(document.body.textContent).not.toContain('llama-3.3-70b-versatile')
     expect(document.body.textContent).not.toContain('gsk_super-secret-1234')
   })
 
@@ -116,7 +119,6 @@ describe('admin vault', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'إضافة مفتاح' }))
     const dialog = await screen.findByRole('dialog', { name: 'إضافة مفتاح مزوّد' })
-    fireEvent.change(screen.getByLabelText('الطراز'), { target: { value: 'llama-3.3-70b-versatile' } })
     fireEvent.change(screen.getByLabelText('المفتاح'), {
       target: { value: 'gsk_super-secret-1234' },
     })
@@ -124,6 +126,8 @@ describe('admin vault', () => {
 
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0].body.api_key).toBe('gsk_super-secret-1234')
+    // Model names are configuration, not vault data: never sent per key.
+    expect(posts[0].body).not.toHaveProperty('model')
     expect(document.body.textContent).not.toContain('gsk_super-secret-1234')
   })
 
@@ -146,7 +150,7 @@ describe('admin vault', () => {
                   call_id: 'C1',
                   key_id: 'K1',
                   provider: 'groq',
-                  model: KEY.model,
+                  model: USED_MODEL,
                   purpose: 'test',
                   outcome: 'success',
                   tokens_in: 4,
@@ -168,7 +172,7 @@ describe('admin vault', () => {
               call_id: 'C1',
               provider: 'groq',
               key_hint: '1234',
-              model: KEY.model,
+              model: USED_MODEL,
               outcome: 'success',
               latency_ms: 12,
               tokens_in: 4,

@@ -13,6 +13,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 
 from app.api import dependencies as deps
+from app.core.config import get_settings
 from app.core.llm.crypto import decrypt_key
 from app.core.rate_limit import LIMITED_ENDPOINTS
 from app.models.llm_key import LlmApiKey, LlmCallOutcome, LlmUsageLog
@@ -53,7 +54,6 @@ async def test_admin_can_add_rotate_disable_and_delete_without_the_secret_leakin
         "/api/v1/admin/llm-keys",
         json={
             "provider": "groq",
-            "model": "llama-3.3-70b-versatile",
             "api_key": "gsk_super-secret-1234",
             "weight": 2,
             "quota": 50,
@@ -161,7 +161,7 @@ async def test_test_action_makes_a_real_call_and_writes_a_usage_row(
     assert entries[0]["outcome"] == "success"
     assert entries[0]["purpose"] == "test"
     assert entries[0]["call_id"] == body["call_id"]
-    assert entries[0]["model"] == "llama-3.3-70b-versatile"
+    assert entries[0]["model"] == get_settings().GROQ_FAST_MODEL
 
 
 async def test_failing_key_is_skipped_on_the_next_probe(
@@ -229,6 +229,8 @@ async def test_bad_key_returns_a_classified_failure_not_the_busy_error(
     assert r.status_code == 200, r.text
     assert r.json()["ok"] is False
     assert r.json()["outcome"] == "client_error"
+    # Even a failed probe reports the configured model it attempted.
+    assert r.json()["model"] == get_settings().GROQ_FAST_MODEL
 
 
 async def test_short_api_key_is_rejected(
@@ -236,7 +238,7 @@ async def test_short_api_key_is_rejected(
 ) -> None:
     r = await client.post(
         "/api/v1/admin/llm-keys",
-        json={"provider": "groq", "model": "m", "api_key": "short"},
+        json={"provider": "groq", "api_key": "short"},
         headers=admin_headers,
     )
     assert r.status_code == 422

@@ -47,6 +47,7 @@ from app.services.llm_key_service import (
     LlmKeyError,
     LlmUnavailable,
     call_with_key,
+    model_for,
 )
 
 logger = logging.getLogger(__name__)
@@ -173,14 +174,17 @@ async def _correct(
         batch = texts[index : index + settings.CORRECTION_BATCH_SIZE]
         prompt = _correction_prompt(batch)
         try:
+            # Resolved inside the try: an unconfigured fast model is just
+            # another correction outage, so the raw batch is kept.
+            model_name = model_for(LlmProvider.groq, "fast")
             call = await call_with_key(
                 db,
                 LlmProvider.groq,
                 clients,
                 purpose=LlmPurpose.correction,
-                build_op=lambda key, prompt=prompt: ProviderOp(
+                build_op=lambda key, prompt=prompt, model_name=model_name: ProviderOp(
                     kind="chat",
-                    model=key.model,
+                    model=model_name,
                     text=prompt,
                     max_tokens=settings.CORRECTION_MAX_TOKENS,
                     timeout_sec=settings.CORRECTION_HTTP_TIMEOUT_SEC,

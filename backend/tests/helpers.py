@@ -142,7 +142,6 @@ async def create_llm_key(
     *,
     secret: str = "gsk_default-secret-1234",
     provider: object = None,
-    model: str = "llama-3.3-70b-versatile",
     weight: int = 1,
     is_active: bool = True,
     quota: int | None = None,
@@ -156,7 +155,6 @@ async def create_llm_key(
     async with open_db_session() as session:
         key = LlmApiKey(
             provider=provider or LlmProvider.groq,
-            model=model,
             encrypted_key=encrypt_key(secret),
             key_hint=key_hint(secret),
             weight=weight,

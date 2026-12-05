@@ -94,6 +94,13 @@ services:
       LLM_HTTP_TIMEOUT_SEC: ${LLM_HTTP_TIMEOUT_SEC:-20}
       RATE_LIMIT_LLM_TEST_PER_MIN: ${RATE_LIMIT_LLM_TEST_PER_MIN:-10}
       RATE_LIMIT_UPLOAD_PER_MIN: ${RATE_LIMIT_UPLOAD_PER_MIN:-5}
+      # Model names are configuration (per provider: fast/strong/embedding);
+      # credentials stay in the encrypted vault, never in env.
+      GROQ_FAST_MODEL: ${GROQ_FAST_MODEL:-openai/gpt-oss-20b}
+      GROQ_STRONG_MODEL: ${GROQ_STRONG_MODEL:-}
+      OPENROUTER_FAST_MODEL: ${OPENROUTER_FAST_MODEL:-stealth/tinsel-alpha}
+      OPENROUTER_STRONG_MODEL: ${OPENROUTER_STRONG_MODEL:-}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
       # Seam 3 storage (ticket 05): Cloudflare R2 credentials come from the
       # shell environment (or an `infra/.env` file) — never hardcoded here.
       # R2 CORS (set once in the Cloudflare dashboard for the bucket).

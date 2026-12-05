@@ -52,6 +52,14 @@ def llm_master_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MASTER_ENCRYPTION_KEY", Fernet.generate_key().decode())
 
 
+@pytest.fixture(autouse=True)
+def llm_model_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Model names live in config (not on key rows); pin them per test."""
+    monkeypatch.setenv("GROQ_FAST_MODEL", "test-groq-fast")
+    monkeypatch.setenv("OPENROUTER_FAST_MODEL", "test-openrouter-fast")
+    monkeypatch.setenv("GEMINI_EMBEDDING_MODEL", "test-gemini-embedding")
+
+
 @pytest_asyncio.fixture
 async def client(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[AsyncClient]:
     await flush_rate_limits()

@@ -288,7 +288,6 @@ export type LlmPurpose = 'test' | 'generation' | 'embedding' | 'transcription' |
 export type LlmKeyOut = {
   id: string
   provider: LlmProvider
-  model: string
   key_hint: string
   weight: number
   is_active: boolean

@@ -7,6 +7,7 @@ are faked; Postgres is real.
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import select, update
 
@@ -170,7 +171,7 @@ async def test_disabled_key_is_never_considered(client: AsyncClient) -> None:
         result = await llm_key_service.probe(db, LlmProvider.groq, {"groq": fake})
 
     assert result.key_hint == "2222"
-    assert fake.seen == [("llama-3.3-70b-versatile", "gsk_bbbb-2222")]
+    assert fake.seen == [("test-groq-fast", "gsk_bbbb-2222")]
 
     async with open_db_session() as db:
         rows = (await db.execute(select(LlmUsageLog))).scalars().all()
@@ -278,16 +279,37 @@ async def test_probe_uses_the_configured_max_token_budget(client: AsyncClient) -
     assert fake.ops[0].max_tokens == 8
 
 
-async def test_model_and_provider_are_data_not_code(client: AsyncClient) -> None:
-    await create_llm_key(
-        secret="gemini_secret1234",
-        provider=LlmProvider.gemini,
-        model="a-model-added-without-a-deploy",
-    )
+async def test_probe_uses_the_config_model_for_the_provider(client: AsyncClient) -> None:
+    """Model names are configuration, not vault data: the probe calls the
+    provider's configured embedding model, whatever the key row holds."""
+    await create_llm_key(secret="gemini_secret1234", provider=LlmProvider.gemini)
     fake = FakeProviderClient()
+    fake.op_kind = "embed"  # mirror GeminiClient: embeddings only
 
     async with open_db_session() as db:
         result = await llm_key_service.probe(db, LlmProvider.gemini, {"gemini": fake})
 
     assert result.ok
-    assert fake.seen == [("a-model-added-without-a-deploy", "gemini_secret1234")]
+    assert result.model == "test-gemini-embedding"
+    assert fake.seen == [("test-gemini-embedding", "gemini_secret1234")]
+
+
+def test_model_for_resolves_fast_and_embedding_from_config() -> None:
+    assert llm_key_service.model_for(LlmProvider.groq, "fast") == "test-groq-fast"
+    assert (
+        llm_key_service.model_for(LlmProvider.openrouter, "fast")
+        == "test-openrouter-fast"
+    )
+    assert (
+        llm_key_service.model_for(LlmProvider.gemini, "embedding")
+        == "test-gemini-embedding"
+    )
+
+
+def test_model_for_unconfigured_strong_model_is_a_config_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GROQ_STRONG_MODEL", "")
+
+    with pytest.raises(llm_key_service.LlmConfigError):
+        llm_key_service.model_for(LlmProvider.groq, "strong")

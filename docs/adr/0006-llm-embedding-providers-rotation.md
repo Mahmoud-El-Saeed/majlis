@@ -1,6 +1,6 @@
 # ADR-0006: LLM/embedding providers via rotation (Groq/OpenRouter/Gemini free tiers), never in .env
 
-Status: accepted
+Status: accepted (per-key model clause superseded by ADR-0019)
 
 ## Context
 

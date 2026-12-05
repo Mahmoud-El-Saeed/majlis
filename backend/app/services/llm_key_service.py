@@ -17,6 +17,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -99,6 +100,31 @@ class LlmCallFailed(LlmKeyError):
         super().__init__(message)
 
 
+ModelRole = Literal["fast", "strong", "embedding"]
+
+
+def model_for(provider: LlmProvider, role: ModelRole) -> str:
+    """Resolve the configured model name for one provider and workload role.
+
+    Key rows carry only the provider (a credential works for every model its
+    provider offers); the model itself is deployment configuration. An
+    unconfigured combination (e.g. a strong model nobody set yet) is a
+    configuration error, never an empty model sent to the provider.
+    """
+    settings = get_settings()
+    models = {
+        (LlmProvider.groq, "fast"): settings.GROQ_FAST_MODEL,
+        (LlmProvider.groq, "strong"): settings.GROQ_STRONG_MODEL,
+        (LlmProvider.openrouter, "fast"): settings.OPENROUTER_FAST_MODEL,
+        (LlmProvider.openrouter, "strong"): settings.OPENROUTER_STRONG_MODEL,
+        (LlmProvider.gemini, "embedding"): settings.GEMINI_EMBEDDING_MODEL,
+    }
+    model = models.get((provider, role), "")
+    if not model:
+        raise LlmConfigError("AI model is not configured for this provider.")
+    return model
+
+
 def _config_error(exc: LlmCryptoError) -> LlmConfigError:
     if exc.reason == MISSING:
         return LlmConfigError("Master encryption key is not configured.")
@@ -140,7 +166,6 @@ async def create_key(
     db: AsyncSession,
     *,
     provider: LlmProvider,
-    model: str,
     secret: str,
     weight: int = 1,
     quota: int | None = None,
@@ -152,7 +177,6 @@ async def create_key(
         raise _config_error(exc) from None
     key = LlmApiKey(
         provider=provider,
-        model=model,
         encrypted_key=encrypted,
         key_hint=key_hint(secret),
         weight=weight,
@@ -170,7 +194,6 @@ async def update_key(
     db: AsyncSession,
     key_id: str,
     *,
-    model: str | None = None,
     weight: int | None = None,
     quota: int | None = None,
     is_active: bool | None = None,
@@ -180,8 +203,6 @@ async def update_key(
     key = await llm_key_repository.get_by_id(db, key_id)
     if key is None:
         raise LlmKeyNotFound("Provider key not found.")
-    if model is not None:
-        key.model = model
     if weight is not None:
         key.weight = weight
     if quota_set:
@@ -277,6 +298,9 @@ async def call_with_key(
 ) -> VaultCall:
     """Call a provider through the vault, rotating keys on classified failures.
 
+    ``build_op`` must be pure and cheap: it runs for every candidate before
+    the skip checks, so cooldown/quota rows can record the intended model.
+
     Owns its transaction: quota is reserved and committed *before* the network
     call so concurrent callers cannot overshoot, and usage rows survive a
     failed call even when the caller is a worker with no request scope.
@@ -292,13 +316,15 @@ async def call_with_key(
     steps: list[ProbeStep] = []
 
     for key, attempted_today in await llm_key_repository.candidates(db, provider):
+        # Built first so skip rows record the model that would have run.
+        op = build_op(key)
         if key.cooldown_until is not None and key.cooldown_until > selected_at:
             _record(
                 db,
                 call_id=call_id,
                 key=key,
                 provider=provider,
-                model=key.model,
+                model=op.model,
                 purpose=purpose,
                 outcome=LlmCallOutcome.skipped_cooldown,
             )
@@ -312,14 +338,12 @@ async def call_with_key(
                 call_id=call_id,
                 key=key,
                 provider=provider,
-                model=key.model,
+                model=op.model,
                 purpose=purpose,
                 outcome=LlmCallOutcome.skipped_quota,
             )
             steps.append(ProbeStep(str(key.id), key.key_hint, LlmCallOutcome.skipped_quota))
             continue
-
-        op = build_op(key)
         if not await llm_key_repository.reserve_quota(db, key):
             # Another caller took the last slot between our read and this
             # write; this is a quota skip, not a provider attempt.
@@ -426,6 +450,7 @@ async def probe(
     if client is None:
         raise LlmConfigError("Provider is not supported.")
     settings = get_settings()
+    model_name = model_for(provider, "embedding" if client.op_kind == "embed" else "fast")
     try:
         call = await call_with_key(
             db,
@@ -434,7 +459,7 @@ async def probe(
             purpose=purpose,
             build_op=lambda key: ProviderOp(
                 kind=client.op_kind,
-                model=key.model,
+                model=model_name,
                 text=_PROBE_TEXT,
                 max_tokens=settings.LLM_PROBE_MAX_TOKENS,
             ),
@@ -447,6 +472,7 @@ async def probe(
             call_id=exc.call_id,
             provider=provider,
             steps=exc.steps,
+            model=model_name,
             outcome=exc.outcome,
             latency_ms=exc.latency_ms,
             error=exc.diagnostic,

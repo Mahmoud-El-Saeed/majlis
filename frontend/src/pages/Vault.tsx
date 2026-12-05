@@ -14,7 +14,6 @@ const PROVIDERS: LlmProvider[] = ['groq', 'openrouter', 'gemini']
 
 type KeyForm = {
   provider: LlmProvider
-  model: string
   api_key: string
   weight: number
   quota: string
@@ -22,7 +21,6 @@ type KeyForm = {
 
 const emptyForm = (): KeyForm => ({
   provider: 'groq',
-  model: '',
   api_key: '',
   weight: 1,
   quota: '',
@@ -65,7 +63,6 @@ export function VaultPage() {
     mutationFn: (form: KeyForm) =>
       api.post('/admin/llm-keys', {
         provider: form.provider,
-        model: form.model.trim(),
         api_key: form.api_key.trim(),
         weight: form.weight,
         quota: form.quota ? Number(form.quota) : null,
@@ -147,7 +144,7 @@ export function VaultPage() {
               style={{ borderColor: 'var(--border)' }}
             >
               <span className="flex flex-wrap items-center gap-2 text-sm">
-                <span dir="ltr">{key.provider} · {key.model}</span>
+                <span dir="ltr">{key.provider}</span>
                 <span className="muted-t" dir="ltr">••••{key.key_hint}</span>
                 <span className={key.is_active ? '' : 'muted-t'}>
                   {key.is_active ? str.vaultActive : str.vaultDisabled}
@@ -211,6 +208,7 @@ export function VaultPage() {
           {result.ok ? str.vaultTestDone : str.vaultTestFailed} —{' '}
           {result.outcome ? llmOutcomeAr[result.outcome] : ''}
           {result.key_hint ? <span dir="ltr"> · ••••{result.key_hint}</span> : null}
+          {result.model ? <span dir="ltr"> · {result.model}</span> : null}
           {result.latency_ms !== null ? <span dir="ltr"> · {result.latency_ms}ms</span> : null}
           {result.skipped.map((skip) => (
             <span key={skip.key_id} className="muted-t mt-1 block">
@@ -281,17 +279,6 @@ export function VaultPage() {
                   <option key={p} value={p}>{p}</option>
                 ))}
               </select>
-            </label>
-            <label>
-              <span className="mb-1 block text-sm">{str.vaultModel}</span>
-              <input
-                required
-                dir="ltr"
-                value={editing.model}
-                onChange={(e) => setEditing({ ...editing, model: e.target.value })}
-                className={fieldCls}
-                style={fieldStyle}
-              />
             </label>
             <label>
               <span className="mb-1 block text-sm">{str.vaultKey}</span>

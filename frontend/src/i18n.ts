@@ -195,7 +195,6 @@ export const str = {
   vaultTest: 'اختبار المفتاح',
   vaultUsageTitle: 'سجل استخدام الذكاء الاصطناعي',
   vaultProvider: 'المزوّد',
-  vaultModel: 'الطراز',
   vaultKey: 'المفتاح',
   vaultWeight: 'الوزن (لكسر التعادل)',
   vaultQuota: 'الحد اليومي (فارغ = بلا حد)',

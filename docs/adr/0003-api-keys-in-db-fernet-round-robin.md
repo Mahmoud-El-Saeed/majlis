@@ -1,6 +1,6 @@
 # ADR-0003: API keys in DB (Fernet-encrypted) + round-robin with 429-skip, Redis fast pointer
 
-Status: accepted
+Status: accepted (per-key model clause superseded by ADR-0019)
 
 ## Context
 

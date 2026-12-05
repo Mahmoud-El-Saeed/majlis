@@ -7,7 +7,6 @@ from app.models.llm_key import LlmCallOutcome, LlmProvider, LlmPurpose
 
 class LlmKeyCreateIn(BaseModel):
     provider: LlmProvider
-    model: str = Field(min_length=1, max_length=120)
     api_key: str = Field(min_length=8, max_length=500)
     weight: int = Field(default=1, ge=1)
     quota: int | None = Field(default=None, ge=1)
@@ -15,7 +14,6 @@ class LlmKeyCreateIn(BaseModel):
 
 
 class LlmKeyUpdateIn(BaseModel):
-    model: str | None = Field(default=None, min_length=1, max_length=120)
     api_key: str | None = Field(default=None, min_length=8, max_length=500)
     weight: int | None = Field(default=None, ge=1)
     quota: int | None = Field(default=None, ge=1)
@@ -25,7 +23,6 @@ class LlmKeyUpdateIn(BaseModel):
 class LlmKeyOut(BaseModel):
     id: str
     provider: LlmProvider
-    model: str
     key_hint: str
     weight: int
     is_active: bool

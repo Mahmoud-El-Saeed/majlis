@@ -25,7 +25,6 @@ def _key_out(key: LlmApiKey) -> LlmKeyOut:
     return LlmKeyOut(
         id=str(key.id),
         provider=key.provider,
-        model=key.model,
         key_hint=key.key_hint,
         weight=key.weight,
         is_active=key.is_active,
@@ -51,7 +50,6 @@ async def create_key(db: DbDep, _admin: AdminDep, data: LlmKeyCreateIn) -> LlmKe
         key = await llm_key_service.create_key(
             db,
             provider=data.provider,
-            model=data.model,
             secret=data.api_key,
             weight=data.weight,
             quota=data.quota,
@@ -115,7 +113,6 @@ async def update_key(
         key = await llm_key_service.update_key(
             db,
             key_id,
-            model=data.model,
             weight=data.weight,
             quota=data.quota,
             is_active=data.is_active,

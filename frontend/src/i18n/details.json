@@ -605,6 +605,11 @@
       "ar": "مزوّد الخدمة غير مدعوم"
     },
     {
+      "id": "llm_model_not_configured",
+      "detail": "AI model is not configured for this provider.",
+      "ar": "موديل الذكاء الاصطناعي غير مُعدّ في إعدادات الخادم"
+    },
+    {
       "id": "llm_call_failed",
       "detail": "The AI provider call failed.",
       "ar": "تعذّر إكمال طلب مزوّد الذكاء الاصطناعي — أعد المحاولة"
