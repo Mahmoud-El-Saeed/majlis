@@ -28,7 +28,11 @@ from app.services.audio_chunks import (
     split_audio,
 )
 from app.services.storage import confirm_upload
-from app.services.transcription import process_transcription, sweep_stale_work_dirs
+from app.services.transcription import (
+    CorrectionSegments,
+    process_transcription,
+    sweep_stale_work_dirs,
+)
 from tests.fakes import FakeProviderClient
 from tests.helpers import (
     create_llm_key,
@@ -105,7 +109,9 @@ def _provider(*, corrected: list[str], raw: list[str] | None = None) -> FakeProv
             )
         payload = json.loads(op.text[op.text.rindex("{") :])
         count = len(payload["segments"])
-        return ProviderResult(text=json.dumps({"segments": corrected * count}))
+        return ProviderResult(
+            structured=CorrectionSegments(segments=corrected * count)
+        )
 
     return FakeProviderClient(handler=handler)
 

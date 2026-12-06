@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.captions_cache import CaptionsCache, json_key, vtt_key
 from app.core.config import get_settings
+from app.core.knowledge_queue import KnowledgeQueue
 from app.models.lesson import CaptionSegment, Lesson, TranscriptionStatus
 from app.models.user import User
 from app.schemas.captions import CaptionSegmentIn, CaptionsOut
@@ -49,7 +50,12 @@ def _payload(lesson: Lesson, rows: list[CaptionSegment]) -> CaptionsOut:
     return CaptionsOut(
         status=str(lesson.transcription_status),
         segments=[
-            {"start_ms": row.start_ms, "end_ms": row.end_ms, "text": row.text}
+            {
+                "id": str(row.id),
+                "start_ms": row.start_ms,
+                "end_ms": row.end_ms,
+                "text": row.text,
+            }
             for row in rows
         ],
     )
@@ -146,13 +152,13 @@ async def edit_captions(
     lesson_id: str,
     segments: list[CaptionSegmentIn],
     cache: CaptionsCache,
+    queue: KnowledgeQueue | None = None,
 ) -> CaptionsOut:
     lesson, _course = await load_authorized(db, actor, lesson_id, need_write=True)
     if lesson.transcription_status != TranscriptionStatus.ready:
         raise CaptionsNotReady("Captions are not ready to edit.")
     cleaned = _validate(segments)
     old_version = lesson.captions_version
-
     await db.execute(delete(CaptionSegment).where(CaptionSegment.lesson_id == lesson.id))
     for position, (start_ms, end_ms, text) in enumerate(cleaned):
         db.add(
@@ -166,7 +172,15 @@ async def edit_captions(
         )
     lesson.transcript_voice = " ".join(text for _, _, text in cleaned)
     lesson.captions_version = old_version + 1
+    if lesson.passages_reviewed_at is not None:
+        from app.services.knowledge import mark_passages_stale
+
+        mark_passages_stale(lesson)
     await db.commit()
     await db.refresh(lesson)
     await _cache_delete(cache, str(lesson.id), old_version)
+    if queue is not None:
+        from app.services.knowledge import queue_lesson_index
+
+        await queue_lesson_index(db, lesson, queue)
     return _payload(lesson, await _rows(db, lesson.id))

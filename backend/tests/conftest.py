@@ -15,7 +15,13 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.core.database import Base, get_db
 from app.core.rate_limit import reset_memory_limits
 from app.main import create_app
-from tests.fakes import FakeCaptionsCache, FakeStorage, FakeTranscriptionQueue
+from tests.fakes import (
+    FakeCaptionsCache,
+    FakeKnowledgeQueue,
+    FakeStorage,
+    FakeTranscriptionQueue,
+    FakeVectorStore,
+)
 
 # Standing decision: tests run against Postgres (same version as prod),
 # never SQLite — SQLite hides ENUM/Uuid/TZ/JSONB-class bugs.
@@ -56,7 +62,9 @@ def llm_master_key(monkeypatch: pytest.MonkeyPatch) -> None:
 def llm_model_config(monkeypatch: pytest.MonkeyPatch) -> None:
     """Model names live in config (not on key rows); pin them per test."""
     monkeypatch.setenv("GROQ_FAST_MODEL", "test-groq-fast")
+    monkeypatch.setenv("GROQ_STRONG_MODEL", "test-groq-strong")
     monkeypatch.setenv("OPENROUTER_FAST_MODEL", "test-openrouter-fast")
+    monkeypatch.setenv("OPENROUTER_STRONG_MODEL", "test-openrouter-strong")
     monkeypatch.setenv("GEMINI_EMBEDDING_MODEL", "test-gemini-embedding")
 
 
@@ -94,6 +102,8 @@ async def client(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[AsyncClient]
 
     queue = FakeTranscriptionQueue()
     captions_cache = FakeCaptionsCache()
+    knowledge_queue = FakeKnowledgeQueue()
+    vector_store = FakeVectorStore()
 
     def override_queue() -> FakeTranscriptionQueue:
         return queue
@@ -101,10 +111,20 @@ async def client(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[AsyncClient]
     def override_captions_cache() -> FakeCaptionsCache:
         return captions_cache
 
+    def override_knowledge_queue() -> FakeKnowledgeQueue:
+        return knowledge_queue
+
+    def override_vector_store() -> FakeVectorStore:
+        return vector_store
+
     app.dependency_overrides[deps.get_transcription_queue] = override_queue
     app.dependency_overrides[deps.get_captions_cache] = override_captions_cache
+    app.dependency_overrides[deps.get_knowledge_queue] = override_knowledge_queue
+    app.dependency_overrides[deps.get_vector_store] = override_vector_store
     app.state.test_queue = queue  # type: ignore[attr-defined]
     app.state.test_captions_cache = captions_cache  # type: ignore[attr-defined]
+    app.state.test_knowledge_queue = knowledge_queue  # type: ignore[attr-defined]
+    app.state.test_vector_store = vector_store  # type: ignore[attr-defined]
 
     # Fake SMTP at seam boundary: capture instead of network.
     import app.core.mail as mail_module
@@ -138,6 +158,18 @@ async def fake_queue(client) -> FakeTranscriptionQueue:
 async def fake_captions_cache(client) -> FakeCaptionsCache:
     """The in-memory caption cache installed for every test."""
     return client._transport.app.state.test_captions_cache  # type: ignore[union-attr]
+
+
+@pytest_asyncio.fixture
+async def fake_knowledge_queue(client) -> FakeKnowledgeQueue:
+    """The recording knowledge queue installed for every test."""
+    return client._transport.app.state.test_knowledge_queue  # type: ignore[union-attr]
+
+
+@pytest_asyncio.fixture
+async def fake_vector_store(client) -> FakeVectorStore:
+    """The in-memory vector store installed for every test."""
+    return client._transport.app.state.test_vector_store  # type: ignore[union-attr]
 
 
 @pytest_asyncio.fixture

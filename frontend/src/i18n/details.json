@@ -648,6 +648,46 @@
       "id": "caption_overlap",
       "detail": "Caption segments must be ordered and must not overlap.",
       "ar": "مقاطع التفريغ يجب أن تكون مرتبة وغير متداخلة"
+    },
+    {
+      "id": "mapping_no_book_text",
+      "detail": "Lesson has no book text to map.",
+      "ar": "لا يوجد نص كتاب لهذا الدرس بعد — الصق نص الصفحات أولًا"
+    },
+    {
+      "id": "mapping_captions_not_ready",
+      "detail": "Captions are not ready to map book passages.",
+      "ar": "لا يمكن ربط مقاطع الكتاب قبل اكتمال التفريغ"
+    },
+    {
+      "id": "mapping_already_running",
+      "detail": "Book passage mapping is already running.",
+      "ar": "ربط مقاطع الكتاب قيد التشغيل بالفعل — انتظر انتهاءه"
+    },
+    {
+      "id": "book_passage_not_found",
+      "detail": "Book passage not found.",
+      "ar": "مقطع الكتاب غير موجود"
+    },
+    {
+      "id": "caption_segment_not_found",
+      "detail": "Caption segment not found.",
+      "ar": "مقطع التفريغ غير موجود"
+    },
+    {
+      "id": "knowledge_gate_closed",
+      "detail": "AI chat is not available yet.",
+      "ar": "المحادثة الذكية غير متاحة بعد — لم يكتمل تقييم الجودة"
+    },
+    {
+      "id": "eval_run_not_found",
+      "detail": "Eval run not found.",
+      "ar": "تشغيل التقييم غير موجود"
+    },
+    {
+      "id": "eval_result_not_found",
+      "detail": "Eval result not found.",
+      "ar": "نتيجة التقييم غير موجودة"
     }
   ],
   "transcription_errors": {

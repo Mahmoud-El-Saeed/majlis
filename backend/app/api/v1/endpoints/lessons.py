@@ -1,9 +1,10 @@
 from fastapi import APIRouter, HTTPException, status
 
-from app.api.dependencies import CurrentUserDep, DbDep
+from app.api.dependencies import CurrentUserDep, DbDep, KnowledgeQueueDep, VectorStoreDep
 from app.models.lesson import LessonStatus
 from app.repositories.attachment_repository import attachment_repository
 from app.repositories.course_repository import course_repository
+from app.repositories.lesson_repository import lesson_repository
 from app.schemas.lessons import (
     LessonCreateIn,
     LessonOut,
@@ -76,18 +77,31 @@ async def get_lesson(db: DbDep, user: CurrentUserDep, lesson_id: str) -> LessonO
 
 @router.put("/lessons/{lesson_id}", response_model=LessonOut)
 async def update_lesson(
-    db: DbDep, user: CurrentUserDep, lesson_id: str, data: LessonUpdateIn
+    db: DbDep,
+    user: CurrentUserDep,
+    queue: KnowledgeQueueDep,
+    lesson_id: str,
+    data: LessonUpdateIn,
 ) -> LessonOut:
     try:
-        lesson = await lesson_service.update_lesson(db, user, lesson_id, data)
+        lesson = await lesson_service.update_lesson(db, user, lesson_id, data, queue)
     except (LessonError, LessonNotFound, LessonForbidden, CourseNotFound, CourseForbidden) as e:
         raise HTTPException(status_code=_lesson_error_status(e), detail=e.message) from None
     return to_lesson_out(lesson, can_manage=True)
 
 
 @router.delete("/lessons/{lesson_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_lesson(db: DbDep, user: CurrentUserDep, lesson_id: str) -> None:
+async def delete_lesson(
+    db: DbDep, user: CurrentUserDep, vectors: VectorStoreDep, lesson_id: str
+) -> None:
+    existing = await lesson_repository.get_by_id(db, lesson_id)
+    course_id = existing.course_id if existing is not None else None
+    lesson_uid = existing.id if existing is not None else None
     try:
         await lesson_service.delete_lesson(db, user, lesson_id)
     except (LessonError, LessonNotFound, LessonForbidden, CourseNotFound, CourseForbidden) as e:
         raise HTTPException(status_code=_lesson_error_status(e), detail=e.message) from None
+    if course_id is not None and lesson_uid is not None:
+        from app.services.knowledge import delete_lesson_points
+
+        await delete_lesson_points(course_id, lesson_uid, vectors)

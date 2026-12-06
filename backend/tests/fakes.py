@@ -85,6 +85,91 @@ class FakeTranscriptionQueue:
         self.jobs.append((lesson_id, job_id))
 
 
+class FakeKnowledgeQueue:
+    """Knowledge queue seam fake: records mapping/index jobs, never Redis."""
+
+    def __init__(self) -> None:
+        self.mapping_jobs: list[tuple[str, str]] = []
+        self.indexing_jobs: list[tuple[str, str]] = []
+
+    async def enqueue_mapping(self, lesson_id: str, job_id: str) -> None:
+        self.mapping_jobs.append((lesson_id, job_id))
+
+    async def enqueue_indexing(self, lesson_id: str, job_id: str) -> None:
+        self.indexing_jobs.append((lesson_id, job_id))
+
+
+class FakeVectorStore:
+    """In-memory vector store with real cosine scoring (no Qdrant network)."""
+
+    def __init__(self) -> None:
+        # collection name -> point id -> (vector, payload)
+        self.collections: dict[str, dict[str, tuple[tuple[float, ...], dict]]] = {}
+        self.dimensions: dict[str, int] = {}
+
+    @staticmethod
+    def _name(course_id) -> str:  # type: ignore[no-untyped-def]
+        from app.core.vector_store import collection_name
+
+        return collection_name(course_id)
+
+    async def ensure_collection(self, course_id, dimensions: int) -> None:  # type: ignore[no-untyped-def]
+        name = self._name(course_id)
+        self.collections.setdefault(name, {})
+        self.dimensions[name] = dimensions
+
+    async def upsert(self, course_id, points: list) -> None:  # type: ignore[no-untyped-def]
+        name = self._name(course_id)
+        bucket = self.collections.setdefault(name, {})
+        for point in points:
+            bucket[point.id] = (tuple(point.vector), dict(point.payload))
+
+    async def delete_lesson(self, course_id, lesson_id) -> None:  # type: ignore[no-untyped-def]
+        bucket = self.collections.get(self._name(course_id), {})
+        doomed = [
+            pid
+            for pid, (_vec, payload) in bucket.items()
+            if payload.get("lesson_id") == str(lesson_id)
+        ]
+        for pid in doomed:
+            del bucket[pid]
+
+    async def search(
+        self, course_id, vector: tuple[float, ...], *, limit: int, score_threshold=None  # type: ignore[no-untyped-def]
+    ) -> list:
+        from app.core.vector_store import VectorHit
+
+        bucket = self.collections.get(self._name(course_id), {})
+        hits = [
+            VectorHit(
+                id=pid,
+                score=_cosine(tuple(vector), vec),
+                payload=dict(payload),
+            )
+            for pid, (vec, payload) in bucket.items()
+        ]
+        if score_threshold is not None:
+            hits = [h for h in hits if h.score >= score_threshold]
+        hits.sort(key=lambda h: h.score, reverse=True)
+        return hits[:limit]
+
+    async def close(self) -> None:
+        return None
+
+
+def _cosine(a: tuple[float, ...], b: tuple[float, ...]) -> float:
+    import math
+
+    if len(a) != len(b) or not a:
+        return 0.0
+    dot = sum(x * y for x, y in zip(a, b, strict=True))
+    norm_a = math.sqrt(sum(x * x for x in a))
+    norm_b = math.sqrt(sum(y * y for y in b))
+    if norm_a == 0 or norm_b == 0:
+        return 0.0
+    return dot / (norm_a * norm_b)
+
+
 class FakeCaptionsCache:
     """In-memory caption cache with the same versioned-key contract."""
 
@@ -127,6 +212,14 @@ class FakeProviderClient:
             raise ProviderFailure(outcome, f"provider rejected key ending {api_key[-4:]}")
         if self.handler is not None:
             return self.handler(op, api_key)
+        if op.kind == "embed":
+            return ProviderResult(
+                embedding=tuple([0.1] * (op.dimensions or 4)),
+            )
+        if op.schema is not None:
+            # No handler: structured output stays absent so callers exercise
+            # their output-validation path (never a fake-valid instance).
+            return ProviderResult(text=op.text)
         if op.kind == "transcribe":
             return ProviderResult(
                 text="نص",

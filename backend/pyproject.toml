@@ -22,6 +22,12 @@ dependencies = [
   "aioboto3>=14.0",
   "cryptography>=50.0.2",
   "celery[redis]>=5.7",
+  "langchain-groq==1.2.1",
+  "langchain-openrouter==0.3.0",
+  "groq==1.7.0",
+  "qdrant-client==1.19.0",
+  "google-genai>=1.0,<3",
+  "langchain-core==1.9.1",
 ]
 
 [dependency-groups]

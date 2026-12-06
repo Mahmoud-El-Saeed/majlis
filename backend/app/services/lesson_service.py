@@ -1,5 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.knowledge_queue import KnowledgeQueue
 from app.models.course import Course
 from app.models.lesson import Lesson, LessonMediaType
 from app.models.user import User
@@ -104,7 +105,11 @@ async def _lesson_or_404(db: AsyncSession, lesson_id: str) -> Lesson:
 
 
 async def update_lesson(
-    db: AsyncSession, actor: User, lesson_id: str, data: LessonUpdateIn
+    db: AsyncSession,
+    actor: User,
+    lesson_id: str,
+    data: LessonUpdateIn,
+    queue: KnowledgeQueue | None = None,
 ) -> Lesson:
     lesson = await _lesson_or_404(db, lesson_id)
     course = await course_repository.get_by_id(db, str(lesson.course_id))
@@ -136,10 +141,23 @@ async def update_lesson(
         lesson.pages_to = data.pages_to
     if data.audio_key is not None:
         lesson.audio_key = data.audio_key
+    book_changed = False
     if data.transcript_book is not None:
+        # Ticket 03: edited book text invalidates reviewed links for
+        # retrieval until the teacher regenerates + re-reviews passages;
+        # the reindex below purges the stale book chunks from Qdrant.
+        book_changed = data.transcript_book != lesson.transcript_book
+        if book_changed:
+            from app.services.knowledge import mark_passages_stale
+
+            mark_passages_stale(lesson)
         lesson.transcript_book = data.transcript_book
     await db.flush()
     await db.refresh(lesson)
+    if book_changed and queue is not None:
+        from app.services.knowledge import queue_lesson_index
+
+        await queue_lesson_index(db, lesson, queue)
     return lesson
 
 

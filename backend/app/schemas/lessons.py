@@ -53,6 +53,12 @@ class LessonOut(BaseModel):
     # Specific failure code, writers only; students see the status only.
     transcription_error: str | None = None
     captions_version: int = 0
+    # Ticket 03 knowledge axes; error codes are writer-only as above.
+    passage_status: str = "pending"
+    passage_error: str | None = None
+    index_status: str = "pending"
+    index_error: str | None = None
+    passages_reviewed_at: datetime | None = None
     # Server-computed: True for admin/owner-teacher (manage audio, PDFs,
     # transcripts). The frontend never infers capability from blanked fields.
     can_manage: bool = False
@@ -99,6 +105,15 @@ def to_lesson_out(lesson, can_manage: bool = False) -> LessonOut:  # type: ignor
         if lesson.transcription_error is not None
         else None,
         captions_version=lesson.captions_version,
+        passage_status=enum_str(getattr(lesson, "passage_status", "pending")),
+        passage_error=enum_str(lesson.passage_error)
+        if getattr(lesson, "passage_error", None) is not None
+        else None,
+        index_status=enum_str(getattr(lesson, "index_status", "pending")),
+        index_error=enum_str(lesson.index_error)
+        if getattr(lesson, "index_error", None) is not None
+        else None,
+        passages_reviewed_at=getattr(lesson, "passages_reviewed_at", None),
         can_manage=can_manage,
         created_at=lesson.created_at,
     )
@@ -134,4 +149,9 @@ def to_student_lesson_out(lesson) -> LessonOut:  # type: ignore[no-untyped-def]
     full.transcript_raw = ""
     full.transcript_book = ""
     full.transcription_error = None
+    full.passage_error = None
+    full.index_error = None
+    full.passage_status = "pending"
+    full.index_status = "pending"
+    full.passages_reviewed_at = None
     return full

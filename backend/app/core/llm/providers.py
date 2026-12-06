@@ -1,26 +1,37 @@
-"""Provider adapters for the vault (ADR-0006).
+"""Provider adapters for the vault (ADR-0006, ADR-0020).
 
-One small operation interface is shared by every call path: ticket 01 uses
-``chat`` and ``embed`` for the key probe, ticket 02 adds ``transcribe``
-without changing the interface the vault service calls. Each adapter declares
-the operation it supports, so the registry and the dispatch map are the same
-source of truth. All provider traffic goes through these adapters; nothing
-else in the app knows a provider URL.
+Chat goes through the maintained LangChain integrations (`ChatGroq`,
+`ChatOpenRouter`), Whisper through the native `groq` SDK (LangChain has no
+STT), and embeddings through the native `google-genai` SDK. This module is
+still the only place that knows a provider: callers send a `ProviderOp` and
+receive a `ProviderResult`, and `llm_key_service.call_with_key` owns key
+rotation, quota reservation and the usage log around it.
 
-Secrets travel in headers only (never in a URL query string), and any
-diagnostic kept for the admin log is redacted on every surface: response
-body, URL and transport exception text.
+Structured generation is Pydantic-first: pass `schema=` on the op and the
+chat adapters call `with_structured_output(schema, include_raw=True)`, so the
+model's output is validated against the schema by the provider integration
+itself instead of by parsing JSON out of a prompt. `structured` is None when
+the provider returned unparseable output (the raw message is kept in `text`
+and the caller decides whether that is fatal); token usage is still reported
+from the raw message so the usage log stays accurate.
+
+Every SDK client is built with `max_retries=0`: the vault's accounting is
+"one logical attempt = one provider attempt logged", and a library-level
+retry would silently multiply calls against a cooling-down key.
+
+Secrets travel as explicit `api_key=` constructor arguments (never env vars)
+and every diagnostic is redacted before it can reach the usage log.
 """
 
-import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
-from urllib.parse import quote
 
 import httpx
+from langchain_core.language_models.chat_models import BaseChatModel
+from pydantic import BaseModel
 
-from app.core.config import get_settings
 from app.models.llm_key import LlmCallOutcome
 
 
@@ -38,8 +49,8 @@ class ProviderOp:
     """A provider-agnostic request.
 
     ``chat`` and ``embed`` use ``text``; ``transcribe`` uses ``audio_path``.
-    Every field a caller does not need keeps a safe default so the ticket-01
-    probe call sites stay unchanged.
+    ``schema`` (chat only) asks for Pydantic structured output; ``dimensions``
+    and ``task_type`` (embed only) map to Gemini's embedding config.
     """
 
     kind: Literal["chat", "embed", "transcribe"]
@@ -51,6 +62,9 @@ class ProviderOp:
     temperature: float | None = None
     timeout_sec: float | None = None
     json_mode: bool = False
+    dimensions: int | None = None
+    task_type: Literal["RETRIEVAL_DOCUMENT", "RETRIEVAL_QUERY"] | None = None
+    schema: type[BaseModel] | None = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +74,8 @@ class ProviderResult:
     text: str | None = None
     segments: tuple[ProviderSegment, ...] = field(default_factory=tuple)
     duration: float | None = None
+    embedding: tuple[float, ...] | None = None
+    structured: BaseModel | None = None
 
 
 class UnsupportedOperation(Exception):
@@ -96,6 +112,8 @@ def redact(value: str, api_key: str) -> str:
     Over-encoded spellings matter: a provider (or an httpx exception) can
     echo the key URL-encoded with ``_`` written as ``%5F``.
     """
+    from urllib.parse import quote
+
     forms = {
         api_key,
         api_key.replace("_", "%5F"),
@@ -108,234 +126,326 @@ def redact(value: str, api_key: str) -> str:
     return value[:500]
 
 
-def _status_outcome(status: int) -> LlmCallOutcome:
+def _status_of(exc: BaseException) -> int | None:
+    for attr in ("status_code", "code", "status"):
+        value = getattr(exc, attr, None)
+        if isinstance(value, int):
+            return value
+    response = getattr(exc, "response", None)
+    value = getattr(response, "status_code", None)
+    return value if isinstance(value, int) else None
+
+
+def classify_failure(exc: BaseException, api_key: str) -> ProviderFailure:
+    """Map one SDK exception to the vault's outcome vocabulary (duck-typed
+    across the Groq/OpenRouter/Google SDK exception families)."""
+    from app.models.llm_key import LlmCallOutcome
+
+    status = _status_of(exc)
+    diagnostic = redact(str(exc) or exc.__class__.__name__, api_key)
+    if status == 413:
+        return ProviderPayloadTooLarge(LlmCallOutcome.client_error, diagnostic)
     if status == 429:
-        return LlmCallOutcome.rate_limited
-    if status >= 500:
-        return LlmCallOutcome.provider_error
-    return LlmCallOutcome.client_error
+        return ProviderFailure(LlmCallOutcome.rate_limited, diagnostic)
+    if status is not None and status >= 500:
+        return ProviderFailure(LlmCallOutcome.provider_error, diagnostic)
+    if status is not None and 400 <= status < 500:
+        return ProviderFailure(LlmCallOutcome.client_error, diagnostic)
+    if isinstance(exc, (httpx.TimeoutException, httpx.TransportError)):
+        return ProviderFailure(LlmCallOutcome.network_error, diagnostic)
+    if exc.__class__.__name__ in {
+        "APITimeoutError",
+        "APIConnectionError",
+        "ConnectError",
+        "TimeoutException",
+    }:
+        return ProviderFailure(LlmCallOutcome.network_error, diagnostic)
+    # Unknown provider-side failure: treat as a provider error (cooldown +
+    # rotate) rather than letting an unredacted message escape the adapter.
+    return ProviderFailure(LlmCallOutcome.provider_error, diagnostic)
 
 
-def _tokens(data: dict[str, Any]) -> tuple[int | None, int | None]:
-    usage = data.get("usage")
-    if not isinstance(usage, dict):
-        return None, None
-    incoming = usage.get("prompt_tokens")
-    outgoing = usage.get("completion_tokens")
-    return (
-        incoming if isinstance(incoming, int) else None,
-        outgoing if isinstance(outgoing, int) else None,
-    )
+def _message_text(message: Any) -> str:
+    content = getattr(message, "content", "")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and isinstance(block.get("text"), str):
+                parts.append(block["text"])
+        return "".join(parts)
+    return str(content or "")
 
 
-def _message_text(data: dict[str, Any]) -> str | None:
-    choices = data.get("choices")
-    if not isinstance(choices, list) or not choices:
-        return None
-    first = choices[0]
-    if not isinstance(first, dict):
-        return None
-    message = first.get("message")
-    if not isinstance(message, dict):
-        return None
-    content = message.get("content")
-    return content if isinstance(content, str) else None
-
-
-async def _request_and_classify(
-    *,
-    url: str,
-    headers: dict[str, str],
-    api_key: str,
-    transport: httpx.AsyncBaseTransport | None,
-    timeout: float | None = None,
-    json: dict[str, Any] | None = None,
-    data: dict[str, Any] | None = None,
-    files: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """The one HTTP boundary: classify failures and redact diagnostics once."""
-    async with httpx.AsyncClient(
-        transport=transport or httpx.AsyncHTTPTransport(),
-        timeout=timeout or get_settings().LLM_HTTP_TIMEOUT_SEC,
-    ) as http:
-        try:
-            response = await http.post(
-                url, json=json, data=data, files=files, headers=headers
-            )
-        except httpx.TimeoutException:
-            raise ProviderFailure(
-                LlmCallOutcome.network_error, redact("Provider timed out.", api_key)
-            ) from None
-        except httpx.TransportError as exc:
-            raise ProviderFailure(
-                LlmCallOutcome.network_error, redact(str(exc), api_key)
-            ) from None
-    if response.status_code == 413:
-        raise ProviderPayloadTooLarge(
-            LlmCallOutcome.client_error,
-            redact(response.text or "Payload too large.", api_key),
+def _message_tokens(message: Any) -> tuple[int | None, int | None]:
+    usage = getattr(message, "usage_metadata", None)
+    if isinstance(usage, dict):
+        incoming = usage.get("input_tokens")
+        outgoing = usage.get("output_tokens")
+        return (
+            incoming if isinstance(incoming, int) else None,
+            outgoing if isinstance(outgoing, int) else None,
         )
-    if response.status_code >= 400:
-        raise ProviderFailure(
-            _status_outcome(response.status_code), redact(response.text, api_key)
+    metadata = getattr(message, "response_metadata", None) or {}
+    usage = metadata.get("token_usage") if isinstance(metadata, dict) else None
+    if isinstance(usage, dict):
+        incoming = usage.get("prompt_tokens", usage.get("input_tokens"))
+        outgoing = usage.get("completion_tokens", usage.get("output_tokens"))
+        return (
+            incoming if isinstance(incoming, int) else None,
+            outgoing if isinstance(outgoing, int) else None,
         )
+    return None, None
+
+
+async def _run_chat(
+    model: BaseChatModel, op: ProviderOp, api_key: str
+) -> ProviderResult:
     try:
-        payload = response.json()
-    except ValueError:
-        return {}
-    return payload if isinstance(payload, dict) else {}
-
-
-async def _post_and_classify(
-    *,
-    url: str,
-    payload: dict[str, Any],
-    headers: dict[str, str],
-    api_key: str,
-    transport: httpx.AsyncBaseTransport | None,
-    timeout: float | None = None,
-) -> dict[str, Any]:
-    return await _request_and_classify(
-        url=url,
-        json=payload,
-        headers=headers,
-        api_key=api_key,
-        transport=transport,
-        timeout=timeout,
+        if op.schema is not None:
+            runnable = model.with_structured_output(op.schema, include_raw=True)
+            raw = await runnable.ainvoke(op.text)
+            message = raw.get("raw") if isinstance(raw, dict) else None
+            parsed = raw.get("parsed") if isinstance(raw, dict) else None
+            tokens_in, tokens_out = (
+                _message_tokens(message) if message is not None else (None, None)
+            )
+            return ProviderResult(
+                tokens_in=tokens_in,
+                tokens_out=tokens_out,
+                text=_message_text(message) if message is not None else "",
+                structured=parsed if isinstance(parsed, BaseModel) else None,
+            )
+        message = await model.ainvoke(op.text)
+    except UnsupportedOperation:
+        raise
+    except ProviderFailure:
+        raise
+    except Exception as exc:
+        raise classify_failure(exc, api_key) from None
+    tokens_in, tokens_out = _message_tokens(message)
+    return ProviderResult(
+        tokens_in=tokens_in, tokens_out=tokens_out, text=_message_text(message)
     )
 
 
-class OpenAiCompatibleClient:
-    """Groq and OpenRouter share the OpenAI chat-completions shape.
+def _chat_kwargs(
+    op: ProviderOp,
+    *,
+    transport: httpx.AsyncBaseTransport | None,
+    http_key: str,
+    timeout: float | int | None,
+) -> dict[str, Any]:
+    """Shared LangChain chat-model kwargs (timeout unit differs per provider)."""
+    kwargs: dict[str, Any] = {}
+    if op.json_mode and op.schema is None:
+        kwargs["model_kwargs"] = {"response_format": {"type": "json_object"}}
+    if transport is not None:
+        kwargs[http_key] = httpx.AsyncClient(transport=transport)
+    if op.temperature is not None:
+        kwargs["temperature"] = op.temperature
+    if op.max_tokens:
+        kwargs["max_tokens"] = op.max_tokens
+    if timeout:
+        kwargs["timeout"] = timeout
+    return kwargs
 
-    Only Groq also serves ``/audio/transcriptions``; the flag keeps an
-    unsupported operation a code error instead of a key failure.
-    """
+
+class GroqClient:
+    """Groq chat via LangChain; Whisper via the native Groq SDK."""
 
     op_kind: Literal["chat", "embed"] = "chat"
 
     def __init__(
         self,
         *,
-        base_url: str,
-        name: str,
         transport: httpx.AsyncBaseTransport | None = None,
-        supports_transcribe: bool = False,
+        chat_factory: Callable[[ProviderOp, str], BaseChatModel] | None = None,
     ) -> None:
-        self._base_url = base_url.rstrip("/")
-        self._name = name
         self._transport = transport
-        self._supports_transcribe = supports_transcribe
+        self._chat_factory = chat_factory
+
+    def _chat_model(self, op: ProviderOp, api_key: str) -> BaseChatModel:
+        if self._chat_factory is not None:
+            return self._chat_factory(op, api_key)
+        from langchain_groq import ChatGroq
+
+        kwargs = _chat_kwargs(
+            op,
+            transport=self._transport,
+            http_key="http_async_client",
+            timeout=op.timeout_sec or None,
+        )
+        return ChatGroq(
+            model=op.model,
+            api_key=api_key,
+            max_retries=0,
+            **kwargs,
+        )
 
     async def call(self, op: ProviderOp, api_key: str) -> ProviderResult:
+        if op.kind == "chat":
+            return await _run_chat(self._chat_model(op, api_key), op, api_key)
         if op.kind == "transcribe":
             return await self._transcribe(op, api_key)
-        if op.kind != self.op_kind:
-            raise UnsupportedOperation(f"{self._name} cannot handle {op.kind}.")
-        payload: dict[str, Any] = {
-            "model": op.model,
-            "messages": [{"role": "user", "content": op.text}],
-            "max_tokens": op.max_tokens,
-        }
-        if op.temperature is not None:
-            payload["temperature"] = op.temperature
-        if op.json_mode:
-            payload["response_format"] = {"type": "json_object"}
-        data = await _post_and_classify(
-            url=f"{self._base_url}/chat/completions",
-            payload=payload,
-            headers={"Authorization": f"Bearer {api_key}"},
-            api_key=api_key,
-            transport=self._transport,
-            timeout=op.timeout_sec,
-        )
-        tokens_in, tokens_out = _tokens(data)
-        return ProviderResult(
-            tokens_in=tokens_in, tokens_out=tokens_out, text=_message_text(data)
-        )
+        raise UnsupportedOperation(f"Groq cannot handle {op.kind}.")
 
     async def _transcribe(self, op: ProviderOp, api_key: str) -> ProviderResult:
-        if not self._supports_transcribe:
-            raise UnsupportedOperation(f"{self._name} cannot handle transcribe.")
         if not op.audio_path:
             raise UnsupportedOperation("Transcription needs an audio file.")
-        path = Path(op.audio_path)
-        audio = await asyncio.to_thread(path.read_bytes)
-        fields: dict[str, Any] = {
-            "model": op.model,
-            "response_format": "verbose_json",
-        }
-        if op.language:
-            fields["language"] = op.language
-        if op.temperature is not None:
-            fields["temperature"] = str(op.temperature)
-        data = await _request_and_classify(
-            url=f"{self._base_url}/audio/transcriptions",
-            headers={"Authorization": f"Bearer {api_key}"},
+        from groq import AsyncGroq
+
+        kwargs: dict[str, Any] = {}
+        if self._transport is not None:
+            kwargs["http_client"] = httpx.AsyncClient(transport=self._transport)
+        client = AsyncGroq(
             api_key=api_key,
-            transport=self._transport,
             timeout=op.timeout_sec,
-            data=fields,
-            files={"file": (path.name, audio, "audio/mpeg")},
+            max_retries=0,
+            **kwargs,
         )
-        raw_segments = data.get("segments")
+        try:
+            create_kwargs: dict[str, Any] = {
+                "file": Path(op.audio_path),
+                "model": op.model,
+                "response_format": "verbose_json",
+                "timestamp_granularities": ["segment"],
+            }
+            if op.language:
+                create_kwargs["language"] = op.language
+            if op.temperature is not None:
+                create_kwargs["temperature"] = op.temperature
+            result = await client.audio.transcriptions.create(**create_kwargs)
+        except Exception as exc:
+            raise classify_failure(exc, api_key) from None
+        finally:
+            await client.close()
         segments: list[ProviderSegment] = []
-        if isinstance(raw_segments, list):
-            for item in raw_segments:
-                if not isinstance(item, dict):
-                    continue
-                start = item.get("start")
-                end = item.get("end")
-                text = item.get("text")
-                if not isinstance(start, (int, float)) or not isinstance(end, (int, float)):
-                    continue
-                if not isinstance(text, str):
-                    continue
-                segments.append(
-                    ProviderSegment(start=float(start), end=float(end), text=text.strip())
-                )
-        duration = data.get("duration")
+        for item in getattr(result, "segments", None) or []:
+            # The groq SDK surfaces verbose segments as plain dicts.
+            if isinstance(item, dict):
+                start, end, text = item.get("start"), item.get("end"), item.get("text")
+            else:
+                start = getattr(item, "start", None)
+                end = getattr(item, "end", None)
+                text = getattr(item, "text", None)
+            if not isinstance(start, (int, float)) or not isinstance(end, (int, float)):
+                continue
+            if not isinstance(text, str):
+                continue
+            segments.append(
+                ProviderSegment(start=float(start), end=float(end), text=text.strip())
+            )
+        duration = getattr(result, "duration", None)
         return ProviderResult(
-            text=str(data.get("text") or ""),
+            text=str(getattr(result, "text", "") or ""),
             segments=tuple(segments),
-            duration=float(duration) if isinstance(duration, (int, float)) else None,
+            duration=float(duration)
+            if isinstance(duration, (int, float))
+            else None,
         )
+
+
+class OpenRouterClient:
+    """OpenRouter chat via the LangChain integration (official SDK inside)."""
+
+    op_kind: Literal["chat", "embed"] = "chat"
+
+    def __init__(
+        self,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        chat_factory: Callable[[ProviderOp, str], BaseChatModel] | None = None,
+    ) -> None:
+        self._transport = transport
+        self._chat_factory = chat_factory
+
+    def _chat_model(self, op: ProviderOp, api_key: str) -> BaseChatModel:
+        if self._chat_factory is not None:
+            return self._chat_factory(op, api_key)
+        from langchain_openrouter import ChatOpenRouter
+
+        # ChatOpenRouter takes timeout in milliseconds (Groq: seconds).
+        kwargs = _chat_kwargs(
+            op,
+            transport=self._transport,
+            http_key="http_client",
+            timeout=int(op.timeout_sec * 1000) if op.timeout_sec else None,
+        )
+        return ChatOpenRouter(
+            model=op.model,
+            api_key=api_key,
+            max_retries=0,
+            **kwargs,
+        )
+
+    async def call(self, op: ProviderOp, api_key: str) -> ProviderResult:
+        if op.kind != "chat":
+            raise UnsupportedOperation(f"OpenRouter cannot handle {op.kind}.")
+        return await _run_chat(self._chat_model(op, api_key), op, api_key)
 
 
 class GeminiClient:
-    """Gemini embeddings. The key goes in a header, never in the URL."""
+    """Gemini embeddings via the native google-genai SDK (ADR-0020)."""
 
-    BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
     op_kind: Literal["chat", "embed"] = "embed"
 
     def __init__(self, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._transport = transport
 
     async def call(self, op: ProviderOp, api_key: str) -> ProviderResult:
-        if op.kind != self.op_kind:
+        if op.kind != "embed":
             raise UnsupportedOperation(f"Gemini cannot handle {op.kind}.")
-        await _post_and_classify(
-            url=f"{self.BASE_URL}/{quote(op.model, safe='')}:embedContent",
-            payload={"content": {"parts": [{"text": op.text}]}},
-            headers={"x-goog-api-key": api_key},
-            api_key=api_key,
-            transport=self._transport,
-            timeout=op.timeout_sec,
+        from google import genai
+        from google.genai import types
+
+        http_options: dict[str, Any] = {
+            # One attempt total: the vault owns retries/rotation (ADR-0020).
+            "retry_options": types.HttpRetryOptions(attempts=1),
+        }
+        if self._transport is not None:
+            http_options["httpx_async_client"] = httpx.AsyncClient(
+                transport=self._transport
+            )
+        if op.timeout_sec:
+            http_options["timeout"] = int(op.timeout_sec * 1000)
+        config = types.EmbedContentConfig(
+            output_dimensionality=op.dimensions,
+            task_type=op.task_type,
         )
-        # embedContent has no token usage in its response.
-        return ProviderResult()
+        try:
+            client = genai.Client(
+                api_key=api_key,
+                http_options=types.HttpOptions(**http_options),
+            )
+            async with client.aio as aio:
+                result = await aio.models.embed_content(
+                    model=op.model,
+                    contents=op.text,
+                    config=config,
+                )
+        except Exception as exc:
+            raise classify_failure(exc, api_key) from None
+        embeddings = getattr(result, "embeddings", None) or []
+        values = getattr(embeddings[0], "values", None) if embeddings else None
+        if not values:
+            from app.models.llm_key import LlmCallOutcome
+
+            raise ProviderFailure(
+                LlmCallOutcome.provider_error, "Provider returned no embedding."
+            )
+        return ProviderResult(embedding=tuple(float(v) for v in values))
 
 
-def build_provider_clients() -> dict[str, ProviderClient]:
+def build_provider_clients(
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> dict[str, ProviderClient]:
     """Production registry; tests replace this dependency with fakes."""
     return {
-        "groq": OpenAiCompatibleClient(
-            base_url="https://api.groq.com/openai/v1",
-            name="Groq",
-            supports_transcribe=True,
-        ),
-        "openrouter": OpenAiCompatibleClient(
-            base_url="https://openrouter.ai/api/v1", name="OpenRouter"
-        ),
-        "gemini": GeminiClient(),
+        "groq": GroqClient(transport=transport),
+        "openrouter": OpenRouterClient(transport=transport),
+        "gemini": GeminiClient(transport=transport),
     }

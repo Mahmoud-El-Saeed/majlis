@@ -233,6 +233,41 @@ export const str = {
   captionEnd: 'النهاية (ثانية)',
   captionSave: 'حفظ التفريغ',
   captionsSaved: 'حُفظ التفريغ',
+  // Ticket 03: Book passages review + RAG quality gate.
+  bookPassagesTitle: 'مقاطع الكتاب وربطها بالشرح',
+  bookPassagesHint: 'قسّم الذكاء الاصطناعي نص الكتاب واقترح مواضع الشرح — راجع الروابط قبل الحفظ؛ لا تُستخدم في الإجابات قبل مراجعتك.',
+  bookPassagesGenerate: 'تقسيم نص الكتاب',
+  bookPassagesRegenerate: 'إعادة التقسيم',
+  bookPassageProcessing: 'جارٍ تقسيم نص الكتاب وربطه…',
+  bookPassageReady: 'التقسيم جاهز',
+  bookPassageFailed: 'تعذّر تقسيم نص الكتاب',
+  bookPassagesEmpty: 'لا توجد مقاطع بعد — قسّم نص الكتاب أولًا.',
+  bookPassagePages: 'الصفحات',
+  bookPassageLinked: 'مواضع الشرح',
+  bookPassageNoLinks: 'لا يوجد ربط بعد',
+  bookPassageAddLink: 'ربط بمقطع تفريغ',
+  bookPassageSaveReview: 'حفظ المراجعة',
+  bookPassagesSaved: 'حُفظت المراجعة وبدأت إعادة الفهرسة',
+  bookPassagesStale: 'النص تغيّر — أعد التقسيم والمراجعة قبل أن تُستخدم المقاطع في الإجابات.',
+  indexPending: 'الفهرسة بانتظار اكتمال المحتوى',
+  indexProcessing: 'جارٍ فهرسة محتوى الدرس…',
+  indexReady: 'الفهرسة جاهزة',
+  indexFailed: 'تعذّرت الفهرسة',
+  reindexCourse: 'إعادة فهرسة السلسلة',
+  reindexQueued: 'بدأت إعادة الفهرسة',
+  ragGateTitle: 'بوابة جودة المحادثة الذكية',
+  ragGateHint: 'شغّل سكريبت التقييم أولًا ثم قيّم كل إجابة — تُفتح المحادثة عند نجاح التقييم.',
+  ragGatePassed: 'ناجح — المحادثة مفتوحة',
+  ragGateFailed: 'راسب — المحادثة مغلقة',
+  ragGatePending: 'بانتظار التقييم',
+  ragGateNoRun: 'لا يوجد تشغيل تقييم بعد.',
+  ragGateSave: 'حفظ الدرجات',
+  ragGateSaved: 'حُفظت درجات التقييم',
+  ragRefused: 'غير مشروح في الدروس',
+  ragGradePass: 'ناجح',
+  ragGradeFail: 'راسب',
+  ragCourse: 'السلسلة',
+  ragSelectCourse: 'اختر سلسلة',
 } as const
 
 // Ticket 01: outcomes are a native DB enum; one Arabic label here keeps the
@@ -299,6 +334,33 @@ const transcriptionMessages = details.transcription_errors as Record<string, str
 
 export function transcriptionErrorAr(code: string | null | undefined): string {
   return (code && transcriptionMessages[code]) || str.transcriptionFailed
+}
+
+// Ticket 03: knowledge-pipeline failure codes (native PG enum on the lesson
+// payload, writers only) — one Arabic wording each, next to transcription's.
+export const knowledgeErrorAr: Record<string, string> = {
+  mapping_failed: 'تعذّر تقسيم نص الكتاب — أعد المحاولة',
+  mapping_quota_exceeded: 'حصة الذكاء الاصطناعي مستنفدة — أعد المحاولة لاحقًا',
+  indexing_failed: 'تعذّرت فهرسة الدرس — أعد الفهرسة',
+  indexing_quota_exceeded: 'حصة الذكاء الاصطناعي مستنفدة — أعد الفهرسة لاحقًا',
+}
+
+export function knowledgeErrorText(code: string | null | undefined): string {
+  return (code && knowledgeErrorAr[code]) || str.unexpectedError
+}
+
+export function indexStatusAr(status: string | undefined): string {
+  if (status === 'processing') return str.indexProcessing
+  if (status === 'ready') return str.indexReady
+  if (status === 'failed') return str.indexFailed
+  return str.indexPending
+}
+
+export function passageStatusAr(status: string | undefined): string {
+  if (status === 'processing') return str.bookPassageProcessing
+  if (status === 'ready') return str.bookPassageReady
+  if (status === 'failed') return str.bookPassageFailed
+  return str.bookPassagesEmpty
 }
 
 // One wording per transcription state, shared by the student page and the

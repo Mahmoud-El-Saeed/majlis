@@ -55,6 +55,33 @@ class TranscriptionErrorCode(enum.StrEnum):
     chunk_too_large = "audio_chunk_too_large"
 
 
+class PassageStatus(enum.StrEnum):
+    """Book-passage mapping state (ticket 03), independent of transcription."""
+
+    pending = "pending"
+    processing = "processing"
+    ready = "ready"
+    failed = "failed"
+
+
+class IndexStatus(enum.StrEnum):
+    """Knowledge indexing state (ticket 03), independent of the other axes."""
+
+    pending = "pending"
+    processing = "processing"
+    ready = "ready"
+    failed = "failed"
+
+
+class KnowledgeErrorCode(enum.StrEnum):
+    """Specific, user-facing knowledge-pipeline failure reasons."""
+
+    mapping_failed = "mapping_failed"
+    mapping_quota_exceeded = "mapping_quota_exceeded"
+    indexing_failed = "indexing_failed"
+    indexing_quota_exceeded = "indexing_quota_exceeded"
+
+
 class Lesson(Base):
     """Lesson = one recording session درس. Belongs to exactly one course."""
 
@@ -105,6 +132,53 @@ class Lesson(Base):
     # Bumped on every caption-visible change (new audio, job success, teacher
     # edit) so Redis keys are invalidated without a scan/delete race.
     captions_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Ticket 03: book-passage mapping + knowledge indexing axes, same
+    # claim-by-job-id pattern as transcription above.
+    passage_status: Mapped[PassageStatus] = mapped_column(
+        SQLEnum(
+            PassageStatus,
+            name="passage_status",
+            native_enum=True,
+            validate_strings=True,
+        ),
+        default=PassageStatus.pending,
+        server_default="pending",
+    )
+    passage_error: Mapped[KnowledgeErrorCode | None] = mapped_column(
+        SQLEnum(
+            KnowledgeErrorCode,
+            name="knowledge_error_code",
+            native_enum=True,
+            validate_strings=True,
+        ),
+        nullable=True,
+    )
+    passage_job_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    # Set when the teacher saves reviewed Explanation links; book chunks only
+    # reach retrieval while their passages are reviewed against current text.
+    passages_reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    index_status: Mapped[IndexStatus] = mapped_column(
+        SQLEnum(
+            IndexStatus,
+            name="index_status",
+            native_enum=True,
+            validate_strings=True,
+        ),
+        default=IndexStatus.pending,
+        server_default="pending",
+    )
+    index_error: Mapped[KnowledgeErrorCode | None] = mapped_column(
+        SQLEnum(
+            KnowledgeErrorCode,
+            name="knowledge_error_code",
+            native_enum=True,
+            validate_strings=True,
+        ),
+        nullable=True,
+    )
+    index_job_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     status: Mapped[LessonStatus] = mapped_column(
         SQLEnum(LessonStatus, name="lesson_status", native_enum=True, validate_strings=True),
         default=LessonStatus.pending,

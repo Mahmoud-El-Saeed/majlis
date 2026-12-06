@@ -1,16 +1,21 @@
-"""Ticket 01: provider adapters never touch the network in unit tests.
+"""Ticket 01 + ADR-0020: provider adapters over maintained libraries.
 
-The seam is the provider client: it receives an operation and a decrypted key
-and returns token counts, or a classified failure whose diagnostic has the
-key redacted from body, headers and URL before it can reach the usage log.
+The seam is still the provider client (`ProviderOp` in, classified
+`ProviderResult` out); underneath, Groq/OpenRouter chat go through
+LangChain, Whisper through the native Groq SDK, and Gemini embeddings
+through the native google-genai SDK. Transports are mocked at the httpx
+layer the SDKs inject, so no network is touched and a diagnostic can never
+carry the decrypted key into the usage log.
 """
 
 import httpx
 import pytest
+from pydantic import BaseModel
 
 from app.core.llm.providers import (
     GeminiClient,
-    OpenAiCompatibleClient,
+    GroqClient,
+    OpenRouterClient,
     ProviderFailure,
     ProviderOp,
     ProviderPayloadTooLarge,
@@ -22,107 +27,183 @@ from app.models.llm_key import LlmCallOutcome
 
 
 def _json_response(data: object, status: int = 200) -> httpx.Response:
-    return httpx.Response(status, json=data, request=httpx.Request("POST", "https://provider.test"))
+    return httpx.Response(
+        status, json=data, request=httpx.Request("POST", "https://provider.test")
+    )
 
 
-@pytest.mark.parametrize(
-    ("base_url", "name", "expected_url"),
-    [
-        (
-            "https://api.groq.com/openai/v1",
-            "Groq",
-            "https://api.groq.com/openai/v1/chat/completions",
-        ),
-        (
-            "https://openrouter.ai/api/v1",
-            "OpenRouter",
-            "https://openrouter.ai/api/v1/chat/completions",
-        ),
-    ],
-)
-async def test_openai_compatible_probe_sends_model_and_bearer_key(
-    base_url: str, name: str, expected_url: str
-) -> None:
+def _chat_completion(content: str = "pong", tool_calls: list | None = None) -> dict:
+    message: dict = {"role": "assistant", "content": content}
+    if tool_calls is not None:
+        message["tool_calls"] = tool_calls
+        message["content"] = None
+    return {
+        "id": "chatcmpl-1",
+        "object": "chat.completion",
+        "created": 1,
+        "model": "m",
+        "choices": [
+            {
+                "index": 0,
+                "message": message,
+                "finish_reason": "tool_calls" if tool_calls else "stop",
+            }
+        ],
+        "usage": {"prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10},
+    }
+
+
+class _Segments(BaseModel):
+    segments: list[str]
+
+
+async def test_groq_chat_sends_model_and_bearer_key_and_reads_tokens() -> None:
     seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        return _json_response({"usage": {"prompt_tokens": 7, "completion_tokens": 3}})
+        return _json_response(_chat_completion())
 
-    client = OpenAiCompatibleClient(
-        base_url=base_url, name=name, transport=httpx.MockTransport(handler)
-    )
-
+    client = GroqClient(transport=httpx.MockTransport(handler))
     result = await client.call(
-        ProviderOp(kind="chat", model="llama-3.3-70b-versatile", text="ping"),
+        ProviderOp(kind="chat", model="openai/gpt-oss-20b", text="ping"),
         "gsk_secret1234",
     )
 
-    assert str(seen[0].url) == expected_url
+    assert str(seen[0].url) == "https://api.groq.com/openai/v1/chat/completions"
     assert seen[0].headers["authorization"] == "Bearer gsk_secret1234"
-    assert b"llama-3.3-70b-versatile" in seen[0].content
+    assert b"openai/gpt-oss-20b" in seen[0].content
+    assert result.text == "pong"
     assert result.tokens_in == 7
     assert result.tokens_out == 3
 
 
-async def test_gemini_embed_uses_header_not_query_and_reads_no_tokens() -> None:
+async def test_groq_structured_output_is_pydantic_validated_with_tokens() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json
+
+        return _json_response(
+            _chat_completion(
+                tool_calls=[
+                    {
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {
+                            "name": "_Segments",
+                            "arguments": json.dumps(
+                                {"segments": ["أ", "ب"]}, ensure_ascii=False
+                            ),
+                        },
+                    }
+                ]
+            )
+        )
+
+    client = GroqClient(transport=httpx.MockTransport(handler))
+    result = await client.call(
+        ProviderOp(kind="chat", model="openai/gpt-oss-20b", text="ping", schema=_Segments),
+        "gsk_secret1234",
+    )
+
+    assert isinstance(result.structured, _Segments)
+    assert result.structured.segments == ["أ", "ب"]
+    assert result.tokens_in == 7
+    assert result.tokens_out == 3
+
+
+async def test_openrouter_adapter_reads_usage_from_fake_chat_model() -> None:
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.messages import AIMessage
+
+    fake = GenericFakeChatModel(
+        messages=iter(
+            [
+                AIMessage(
+                    content="مرحبا",
+                    usage_metadata={
+                        "input_tokens": 5,
+                        "output_tokens": 2,
+                        "total_tokens": 7,
+                    },
+                )
+            ]
+        )
+    )
+    client = OpenRouterClient(chat_factory=lambda op, key: fake)
+
+    result = await client.call(
+        ProviderOp(kind="chat", model="some/model", text="ping"), "sk-or-secret"
+    )
+
+    assert result.text == "مرحبا"
+    assert result.tokens_in == 5
+    assert result.tokens_out == 2
+
+
+async def test_gemini_embed_uses_header_not_query_and_returns_vector() -> None:
     seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        return _json_response({"embedding": {"values": [0.1]}})
+        return _json_response({"embeddings": [{"values": [0.1, 0.2, 0.3]}]})
 
     client = GeminiClient(transport=httpx.MockTransport(handler))
-
     result = await client.call(
-        ProviderOp(kind="embed", model="text-embedding-004", text="ping"),
+        ProviderOp(
+            kind="embed",
+            model="gemini-embedding-001",
+            text="ping",
+            dimensions=3,
+            task_type="RETRIEVAL_QUERY",
+        ),
         "gemini_secret1234",
     )
 
     assert "gemini_secret1234" not in str(seen[0].url)
     assert seen[0].headers["x-goog-api-key"] == "gemini_secret1234"
-    assert "text-embedding-004" in str(seen[0].url)
+    assert "gemini-embedding-001" in str(seen[0].url)
+    assert b'"outputDimensionality": 3' in seen[0].content
+    assert result.embedding == (0.1, 0.2, 0.3)
     assert result.tokens_in is None
     assert result.tokens_out is None
 
 
 @pytest.mark.parametrize(
-    ("response", "outcome"),
+    ("status", "outcome"),
     [
-        (_json_response({"error": "rate limit"}, 429), LlmCallOutcome.rate_limited),
-        (_json_response({"error": "downstream"}, 503), LlmCallOutcome.provider_error),
-        (_json_response({"error": "bad key"}, 401), LlmCallOutcome.client_error),
+        (429, LlmCallOutcome.rate_limited),
+        (503, LlmCallOutcome.provider_error),
+        (401, LlmCallOutcome.client_error),
     ],
 )
-async def test_provider_http_status_is_classified(
-    response: httpx.Response, outcome: LlmCallOutcome
-) -> None:
-    client = OpenAiCompatibleClient(
-        base_url="https://api.groq.com/openai/v1",
-        name="Groq",
-        transport=httpx.MockTransport(lambda r: response),
+async def test_provider_http_status_is_classified(status: int, outcome) -> None:
+    client = GroqClient(
+        transport=httpx.MockTransport(
+            lambda r: _json_response({"error": "gsk_secret1234 rejected"}, status)
+        )
     )
 
     with pytest.raises(ProviderFailure) as exc:
-        await client.call(ProviderOp(kind="chat", model="m", text="ping"), "gsk_secret1234")
+        await client.call(
+            ProviderOp(kind="chat", model="m", text="ping"), "gsk_secret1234"
+        )
 
     assert exc.value.outcome == outcome
+    assert "gsk_secret1234" not in exc.value.diagnostic
 
 
-async def test_timeout_is_a_network_failure_and_diagnostic_is_redacted() -> None:
+async def test_connection_failure_is_network_and_diagnostic_is_redacted() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError(
             "connect failed for gsk_secret1234 with gsk%5Fsecret1234", request=request
         )
 
-    client = OpenAiCompatibleClient(
-        base_url="https://api.groq.com/openai/v1",
-        name="Groq",
-        transport=httpx.MockTransport(handler),
-    )
+    client = GroqClient(transport=httpx.MockTransport(handler))
 
     with pytest.raises(ProviderFailure) as exc:
-        await client.call(ProviderOp(kind="chat", model="m", text="ping"), "gsk_secret1234")
+        await client.call(
+            ProviderOp(kind="chat", model="m", text="ping"), "gsk_secret1234"
+        )
 
     assert exc.value.outcome == LlmCallOutcome.network_error
     assert "gsk_secret1234" not in exc.value.diagnostic
@@ -149,12 +230,7 @@ async def test_groq_transcribe_posts_multipart_and_parses_verbose_segments(
             }
         )
 
-    client = OpenAiCompatibleClient(
-        base_url="https://api.groq.com/openai/v1",
-        name="Groq",
-        transport=httpx.MockTransport(handler),
-        supports_transcribe=True,
-    )
+    client = GroqClient(transport=httpx.MockTransport(handler))
     result = await client.call(
         ProviderOp(
             kind="transcribe",
@@ -184,13 +260,10 @@ async def test_groq_transcribe_posts_multipart_and_parses_verbose_segments(
 async def test_payload_too_large_is_distinct_from_a_bad_key(tmp_path) -> None:
     audio = tmp_path / "chunk.mp3"
     audio.write_bytes(b"x")
-    client = OpenAiCompatibleClient(
-        base_url="https://api.groq.com/openai/v1",
-        name="Groq",
+    client = GroqClient(
         transport=httpx.MockTransport(
             lambda r: _json_response({"error": "gsk_secret1234 too large"}, 413)
-        ),
-        supports_transcribe=True,
+        )
     )
     with pytest.raises(ProviderPayloadTooLarge) as exc:
         await client.call(
@@ -202,10 +275,17 @@ async def test_payload_too_large_is_distinct_from_a_bad_key(tmp_path) -> None:
 
 
 async def test_unsupported_operation_is_not_a_key_failure() -> None:
-    client = GeminiClient(transport=httpx.MockTransport(lambda r: _json_response({})))
-
+    gemini = GeminiClient(transport=httpx.MockTransport(lambda r: _json_response({})))
     with pytest.raises(UnsupportedOperation):
-        await client.call(ProviderOp(kind="chat", model="m", text="ping"), "gemini_secret1234")
+        await gemini.call(
+            ProviderOp(kind="chat", model="m", text="ping"), "gemini_secret1234"
+        )
+
+    groq = GroqClient(transport=httpx.MockTransport(lambda r: _json_response({})))
+    with pytest.raises(UnsupportedOperation):
+        await groq.call(
+            ProviderOp(kind="embed", model="m", text="ping"), "gsk_secret1234"
+        )
 
 
 def test_redact_covers_plain_url_encoded_and_truncates() -> None:

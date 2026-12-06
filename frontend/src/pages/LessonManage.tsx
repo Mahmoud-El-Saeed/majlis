@@ -19,6 +19,7 @@ import {
   openAttachmentFile,
   putFileToUrl,
 } from '../features/courses/helpers'
+import { BookPassageEditor } from '../components/BookPassageEditor'
 import { CaptionEditor } from '../components/CaptionEditor'
 import { LessonBadge } from '../components/Badges'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -136,6 +137,10 @@ export function LessonManagePage() {
           <section aria-label="التفريغ والنصوص" className="card mt-4 rounded-2xl p-5">
             <h2 className="font-heading mb-2 font-bold">{str.captionEditorTitle}</h2>
             <CaptionEditor lesson={lesson.data} />
+          </section>
+          <section aria-label={str.bookPassagesTitle} className="card mt-4 rounded-2xl p-5">
+            <h2 className="font-heading mb-2 font-bold">{str.bookPassagesTitle}</h2>
+            <BookPassageEditor lesson={lesson.data} />
           </section>
           <section aria-label="مرفقات الدرس" className="card mt-4 rounded-2xl p-5">
             <h2 className="font-heading mb-2 font-bold">مرفقات الدرس (PDF/صور)</h2>

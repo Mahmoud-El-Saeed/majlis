@@ -1,6 +1,11 @@
 from fastapi import APIRouter, HTTPException, Response
 
-from app.api.dependencies import CaptionsCacheDep, CurrentUserDep, DbDep
+from app.api.dependencies import (
+    CaptionsCacheDep,
+    CurrentUserDep,
+    DbDep,
+    KnowledgeQueueDep,
+)
 from app.api.v1.endpoints._errors import lesson_error_status
 from app.schemas.captions import CaptionsEditIn, CaptionsOut
 from app.services import captions as captions_service
@@ -43,12 +48,13 @@ async def edit_captions(
     db: DbDep,
     user: CurrentUserDep,
     cache: CaptionsCacheDep,
+    queue: KnowledgeQueueDep,
     lesson_id: str,
     data: CaptionsEditIn,
 ) -> CaptionsOut:
     try:
         return await captions_service.edit_captions(
-            db, user, lesson_id, data.segments, cache
+            db, user, lesson_id, data.segments, cache, queue
         )
     except (CaptionsError, StorageError, CourseNotFound, CourseForbidden) as e:
         raise HTTPException(

@@ -161,9 +161,14 @@ async def test_edit_rebuilds_voice_and_invalidates_versioned_cache(
         headers=headers,
     )
     assert edited.status_code == 200, edited.text
-    assert edited.json()["segments"] == [
-        {"start_ms": 500, "end_ms": 900, "text": "معدّل"}
-    ]
+    edited_segments = edited.json()["segments"]
+    assert len(edited_segments) == 1
+    assert edited_segments[0]["id"]
+    assert {
+        "start_ms": edited_segments[0]["start_ms"],
+        "end_ms": edited_segments[0]["end_ms"],
+        "text": edited_segments[0]["text"],
+    } == {"start_ms": 500, "end_ms": 900, "text": "معدّل"}
     assert await _version(lesson_id) == 2
     assert await _voice(lesson_id) == "معدّل"
     # Old versioned keys are gone; correctness never depends on DEL working.

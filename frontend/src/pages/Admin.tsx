@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
 import { api } from '../api/http'
-import type { CourseOut, InviteOut, LessonOut } from '../api/types'
+import type { CourseOut, InviteOut, LessonOut, RagLatestEvalOut } from '../api/types'
 import { courseHasBook } from '../features/courses/helpers'
 import { inviteStatusAr, localizeDetail, str } from '../i18n'
 import { useToast } from '../components/Toast'
@@ -113,6 +113,8 @@ export function AdminPage() {
         </Link>
       </div>
 
+      <RagGatePanel />
+
       <Fab label="دعوة معلم" icon="mail" expanded onClick={() => setShowInvite(true)} />
       {showInvite && (
         <Modal title="دعوة معلم (بدون تسجيل عام)" onClose={() => setShowInvite(false)}>
@@ -138,6 +140,156 @@ export function AdminPage() {
         />
       )}
     </main>
+  )
+}
+
+/** Ticket 03 quality gate: load the latest eval run for a course, grade
+ *  every answer, and record the verdict — chat unlocks only on a pass. */
+function RagGatePanel() {
+  const qc = useQueryClient()
+  const { toast } = useToast()
+  const [courseId, setCourseId] = useState('')
+  const [verdicts, setVerdicts] = useState<Record<string, string>>({})
+
+  const courses = useQuery({
+    queryKey: ['courses'],
+    queryFn: () => api.get<CourseOut[]>('/courses'),
+  })
+  const latest = useQuery({
+    queryKey: ['rag-eval-latest', courseId],
+    queryFn: () =>
+      api.get<RagLatestEvalOut>(`/courses/${courseId}/knowledge/eval/latest`),
+    enabled: courseId !== '',
+    retry: false,
+  })
+
+  const save = useMutation({
+    mutationFn: () => {
+      const run = latest.data?.run
+      if (!run) throw new Error('no run')
+      return api.put<RagLatestEvalOut>(
+        `/courses/${courseId}/knowledge/eval/${run.id}/grades`,
+        {
+          grades: run.results.map((row) => ({
+            result_id: row.id,
+            verdict: verdicts[row.id] as 'passed' | 'failed',
+          })),
+        },
+      )
+    },
+    onSuccess: () => {
+      toast(str.ragGateSaved)
+      qc.invalidateQueries({ queryKey: ['rag-eval-latest', courseId] })
+    },
+    onError: (e) =>
+      toast(e instanceof ApiError ? localizeDetail(e.detail) : str.unexpectedError),
+  })
+
+  const gateStatus = latest.data?.gate_status
+  const gateLabel =
+    gateStatus === 'passed'
+      ? str.ragGatePassed
+      : gateStatus === 'failed'
+        ? str.ragGateFailed
+        : str.ragGatePending
+
+  return (
+    <div className="card mt-4 rounded-2xl p-5">
+      <h2 className="font-heading mb-1 font-bold">{str.ragGateTitle}</h2>
+      <p className="muted-t mb-3 text-sm">{str.ragGateHint}</p>
+      <label className="grid gap-1 text-sm">
+        <span>{str.ragCourse}</span>
+        <select
+          className={fieldCls}
+          style={fieldStyle}
+          value={courseId}
+          aria-label={str.ragCourse}
+          onChange={(e) => {
+            setCourseId(e.target.value)
+            setVerdicts({})
+          }}
+        >
+          <option value="">{str.ragSelectCourse}</option>
+          {(courses.data ?? []).map((course) => (
+            <option key={course.id} value={course.id}>
+              {course.title}
+            </option>
+          ))}
+        </select>
+      </label>
+      {courseId !== '' && (
+        <div className="mt-3 grid gap-2">
+          <p className="text-sm font-bold" role="status">
+            {gateLabel}
+          </p>
+          {!latest.data?.run && <p className="muted-t text-sm">{str.ragGateNoRun}</p>}
+          {(latest.data?.run?.results ?? []).map((row) => {
+            const value = verdicts[row.id] ?? ''
+            return (
+              <div
+                key={row.id}
+                className="grid gap-1 rounded-xl border p-3 text-sm"
+                style={{ borderColor: 'var(--border)' }}
+              >
+                <p dir="auto" className="font-bold">
+                  {row.question}
+                </p>
+                {row.refused ? (
+                  <p className="muted-t">{str.ragRefused}</p>
+                ) : (
+                  <p dir="auto">{row.answer}</p>
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    className="clickable rounded-lg border px-3 py-1"
+                    style={{
+                      borderColor: 'var(--border)',
+                      fontWeight: value === 'passed' ? 'bold' : 'normal',
+                    }}
+                    aria-pressed={value === 'passed'}
+                    onClick={() =>
+                      setVerdicts((c) => ({ ...c, [row.id]: 'passed' }))
+                    }
+                  >
+                    {str.ragGradePass}
+                  </button>
+                  <button
+                    type="button"
+                    className="clickable rounded-lg border px-3 py-1"
+                    style={{
+                      borderColor: 'var(--border)',
+                      fontWeight: value === 'failed' ? 'bold' : 'normal',
+                    }}
+                    aria-pressed={value === 'failed'}
+                    onClick={() =>
+                      setVerdicts((c) => ({ ...c, [row.id]: 'failed' }))
+                    }
+                  >
+                    {str.ragGradeFail}
+                  </button>
+                </div>
+              </div>
+            )
+          })}
+          {latest.data?.run && (
+            <button
+              type="button"
+              className="btn-primary transition-ui clickable rounded-xl border px-4 py-1.5 text-sm"
+              disabled={
+                save.isPending ||
+                !(latest.data.run.results.length >= 20 &&
+                  latest.data.run.results.every((row) => verdicts[row.id]))
+              }
+              title={str.ragGateHint}
+              onClick={() => save.mutate()}
+            >
+              {str.ragGateSave}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   )
 }
 

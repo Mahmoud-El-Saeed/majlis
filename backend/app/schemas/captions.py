@@ -2,6 +2,7 @@ from pydantic import BaseModel, Field
 
 
 class CaptionSegmentOut(BaseModel):
+    id: str
     start_ms: int
     end_ms: int
     text: str

@@ -43,4 +43,5 @@ if settings.REDIS_URL.startswith("rediss://"):
 # Explicit registration: autodiscover_tasks would look for
 # ``app.worker.tasks.tasks`` and silently register nothing. Import at the very
 # end so the task module can import this configured app without a cycle.
+from app.worker.tasks import knowledge as _knowledge  # noqa: E402,F401
 from app.worker.tasks import transcription as _transcription  # noqa: E402,F401

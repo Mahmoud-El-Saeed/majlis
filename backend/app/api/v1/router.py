@@ -11,6 +11,7 @@ from app.api.v1.endpoints import (
     exams,
     grading,
     invites,
+    knowledge,
     lesson_captions,
     lesson_media,
     lessons,
@@ -25,6 +26,7 @@ api_router.include_router(courses.router)
 api_router.include_router(lessons.router)
 api_router.include_router(lesson_media.router)
 api_router.include_router(lesson_captions.router)
+api_router.include_router(knowledge.router)
 api_router.include_router(attachments.router)
 api_router.include_router(enrollments.router)
 api_router.include_router(exams.router)

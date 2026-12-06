@@ -8,11 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.captions_cache import CaptionsCache, RedisCaptionsCache
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.knowledge_queue import CeleryKnowledgeQueue, KnowledgeQueue
 from app.core.llm.providers import ProviderClient
 from app.core.rate_limit import allow as rate_limit_allow
 from app.core.security import decode_token
 from app.core.storage_client import Aioboto3StorageClient, StorageClient, build_s3_client_kwargs
 from app.core.transcription_queue import CeleryTranscriptionQueue, TranscriptionQueue
+from app.core.vector_store import QdrantVectorStore, VectorStore
 from app.models.user import Role, User
 from app.repositories.user_repository import user_repository
 
@@ -114,6 +116,23 @@ def get_captions_cache() -> CaptionsCache:
 
 
 CaptionsCacheDep = Annotated[CaptionsCache, Depends(get_captions_cache)]
+
+
+def get_knowledge_queue() -> KnowledgeQueue:
+    """Knowledge queue seam; tests override with a recording fake."""
+    return CeleryKnowledgeQueue()
+
+
+KnowledgeQueueDep = Annotated[KnowledgeQueue, Depends(get_knowledge_queue)]
+
+
+def get_vector_store() -> VectorStore:
+    """Vector store seam; tests override with an in-memory fake."""
+    settings = get_settings()
+    return QdrantVectorStore(settings.QDRANT_URL, settings.QDRANT_API_KEY)
+
+
+VectorStoreDep = Annotated[VectorStore, Depends(get_vector_store)]
 
 
 async def _enforce_upload_bucket(bucket: str, user: User) -> None:

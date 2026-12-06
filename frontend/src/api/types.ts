@@ -58,9 +58,87 @@ export type LessonOut = LessonSummaryOut & {
   transcription_error?: TranscriptionErrorCode | null
   captions_version?: number
   can_manage?: boolean
+  // Ticket 03 knowledge axes (error codes writers only).
+  passage_status?: PassageStatus
+  passage_error?: KnowledgeErrorCode | null
+  index_status?: IndexStatus
+  index_error?: KnowledgeErrorCode | null
+  passages_reviewed_at?: string | null
 }
 
-export type CaptionSegmentOut = { start_ms: number; end_ms: number; text: string }
+export type PassageStatus = 'pending' | 'processing' | 'ready' | 'failed'
+export type IndexStatus = PassageStatus
+export type KnowledgeErrorCode =
+  | 'mapping_failed'
+  | 'mapping_quota_exceeded'
+  | 'indexing_failed'
+  | 'indexing_quota_exceeded'
+
+export type ExplanationLinkOut = {
+  segment_id: string
+  source: string
+  position: number
+  start_ms: number
+  end_ms: number
+  text: string
+}
+export type BookPassageOut = {
+  id: string
+  position: number
+  text: string
+  page_from?: number | null
+  page_to?: number | null
+  links: ExplanationLinkOut[]
+}
+export type KnowledgeStatusOut = {
+  passage_status: PassageStatus
+  passage_error?: KnowledgeErrorCode | null
+  index_status: IndexStatus
+  index_error?: KnowledgeErrorCode | null
+  passages_reviewed_at?: string | null
+}
+export type BookPassagesOut = KnowledgeStatusOut & { passages: BookPassageOut[] }
+export type CitationOut = {
+  lesson_id: string
+  lesson_title: string
+  page_from?: number | null
+  page_to?: number | null
+  source_type: string
+  start_ms?: number | null
+  link?: string
+}
+export type KnowledgeAnswerOut = {
+  refused: boolean
+  answer?: string | null
+  citations: CitationOut[]
+}
+export type RagEvalResultOut = {
+  id: string
+  question: string
+  answer?: string | null
+  refused: boolean
+  citations: Array<Record<string, unknown>>
+  verdict: string
+  note?: string | null
+}
+export type RagEvalRunOut = {
+  id: string
+  course_id: string
+  created_at: string
+  results: RagEvalResultOut[]
+}
+export type RagLatestEvalOut = {
+  gate_status: string
+  run?: RagEvalRunOut | null
+}
+
+export type CaptionSegmentOut = {
+  // Server rows always carry id (ticket 03 links need it); edit payloads omit it.
+  id?: string
+  start_ms: number
+  end_ms: number
+  text: string
+}
 export type CaptionsOut = { status: TranscriptionStatus; segments: CaptionSegmentOut[] }
 
 export type PlayOut = { playback_url: string; expires_in: number }

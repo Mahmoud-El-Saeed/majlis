@@ -177,6 +177,23 @@ class Settings(BaseSettings):
     CORRECTION_MAX_TOKENS: int = 4096
     CORRECTION_BATCH_SIZE: int = 40
     CAPTIONS_CACHE_TTL_SEC: int = 300
+    # Ticket 03 (ADR-0017/0020): the Knowledge core. Vectors live in Qdrant
+    # (Cloud in production, compose locally); the API key is an infra secret
+    # in config vars, never a vault provider key. Chunk sizes are config,
+    # not constants (CONTEXT.md Chunk).
+    QDRANT_URL: str = "http://localhost:6333"
+    QDRANT_API_KEY: str = ""
+    RAG_CHUNK_TOKENS: int = 800
+    RAG_CHUNK_OVERLAP_TOKENS: int = 150
+    RAG_TOP_K: int = 6
+    RAG_MIN_SCORE: float = 0.35
+    EMBEDDING_DIMENSIONS: int = 768
+    EMBEDDING_HTTP_TIMEOUT_SEC: float = 60.0
+    RAG_ANSWER_PROVIDER: Literal["groq", "openrouter"] = "groq"
+    RAG_ANSWER_HTTP_TIMEOUT_SEC: float = 120.0
+    RAG_EVAL_PASS_RATE: float = 0.8
+    PASSAGE_MAX_CHARS: int = 1500
+    PASSAGE_LINK_BATCH_SIZE: int = 8
 
     def smtp_credentials(self) -> tuple[str, str] | None:
         """Credentials for SMTP auth, or None when the relay is unauthenticated.

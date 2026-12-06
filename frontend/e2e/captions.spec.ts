@@ -94,8 +94,8 @@ async function installApi(page: Page, role: 'student' | 'teacher', putBodies: un
       return json(route, {
         status: 'ready',
         segments: [
-          { start_ms: 0, end_ms: 1500, text: 'أول' },
-          { start_ms: 2000, end_ms: 3500, text: 'ثاني' },
+          { id: 'seg-1', start_ms: 0, end_ms: 1500, text: 'أول' },
+          { id: 'seg-2', start_ms: 2000, end_ms: 3500, text: 'ثاني' },
         ],
       })
     }

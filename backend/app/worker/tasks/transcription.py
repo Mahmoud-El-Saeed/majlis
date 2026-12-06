@@ -58,5 +58,19 @@ async def _run(lesson_id: str, job_id: str) -> None:
                     storage=storage,
                     clients=build_provider_clients(),
                 )
+            # Ticket 03: a ready transcript is indexable voice content —
+            # chain the per-lesson indexing job (best effort; the lesson
+            # stays playable and reindex can retry from the UI).
+            from sqlalchemy import select
+
+            from app.core.knowledge_queue import CeleryKnowledgeQueue
+            from app.models.lesson import Lesson, TranscriptionStatus
+            from app.services.knowledge import queue_lesson_index
+
+            lesson = (
+                await db.execute(select(Lesson).where(Lesson.id == lesson_id))  # type: ignore[arg-type]
+            ).scalars().first()
+            if lesson is not None and lesson.transcription_status == TranscriptionStatus.ready:
+                await queue_lesson_index(db, lesson, CeleryKnowledgeQueue())
     finally:
         await engine.dispose()

@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -56,8 +57,15 @@ _CORRECTION_INSTRUCTIONS = (
     "أنت مدقق تفريغ صوتي للعربية. أمامك قائمة مقاطع نصية مرقمة بالترتيب. "
     "صحّح أخطاء التحويل الصوتي الواضحة فقط (كلمات مقطوعة، همزات، تشابه حروف)، "
     "وحافظ على المعنى واللهجة وعدد المقاطع وترتيبها. لا تضف أو تحذف أو تدمج أي مقطع، "
-    "ولا تكتب شرحًا. أعد JSON فقط بالشكل: {\"segments\": [\"نص المقطع الأول\", ...]}."
+    "ولا تكتب شرحًا."
 )
+
+
+class CorrectionSegments(BaseModel):
+    """Structured correction output (Pydantic-validated by the provider
+    integration, count/order re-validated here — ADR-0020)."""
+
+    segments: list[str]
 
 
 @dataclass(frozen=True)
@@ -128,30 +136,15 @@ def _caption_rows(
     return rows
 
 
-def _strip_fence(value: str) -> str:
-    text = value.strip()
-    if not text.startswith("```"):
-        return text
-    lines = [line for line in text.splitlines() if not line.strip().startswith("```")]
-    return "\n".join(lines).strip()
-
-
-def _parse_correction(value: str | None, expected: int) -> list[str]:
-    """Validate the correction model's JSON: same count, same order, non-empty."""
-    if not value:
-        raise TranscriptionOutputError("empty correction output")
-    try:
-        data = json.loads(_strip_fence(value))
-    except ValueError as exc:
-        raise TranscriptionOutputError("correction output is not JSON") from exc
-    if not isinstance(data, dict):
-        raise TranscriptionOutputError("correction output is not an object")
-    items = data.get("segments")
-    if not isinstance(items, list) or len(items) != expected:
+def _validated_segments(value: BaseModel | None, expected: int) -> list[str]:
+    """Validate structured correction output: instance, count, non-empty."""
+    if not isinstance(value, CorrectionSegments):
+        raise TranscriptionOutputError("correction output is not structured")
+    if len(value.segments) != expected:
         raise TranscriptionOutputError("correction output count mismatch")
     corrected: list[str] = []
-    for item in items:
-        if not isinstance(item, str) or not item.strip():
+    for item in value.segments:
+        if not item.strip():
             raise TranscriptionOutputError("correction output has an empty segment")
         corrected.append(item.strip())
     return corrected
@@ -188,11 +181,11 @@ async def _correct(
                     text=prompt,
                     max_tokens=settings.CORRECTION_MAX_TOKENS,
                     timeout_sec=settings.CORRECTION_HTTP_TIMEOUT_SEC,
-                    json_mode=True,
                     temperature=0.0,
+                    schema=CorrectionSegments,
                 ),
             )
-            corrected.extend(_parse_correction(call.result.text, len(batch)))
+            corrected.extend(_validated_segments(call.result.structured, len(batch)))
         except (LlmKeyError, UnsupportedOperation, TranscriptionOutputError) as exc:
             # Best-effort includes unusable model output: Whisper succeeded, so
             # a malformed correction must not discard the whole transcript.

@@ -72,10 +72,20 @@ function stubApi(state: ApiState) {
         }),
       )
     }
+    if (u.endsWith('/lessons/L1/book-passages') && method === 'GET') {
+      return json({
+        passage_status: 'pending',
+        passage_error: null,
+        index_status: 'pending',
+        index_error: null,
+        passages_reviewed_at: null,
+        passages: [],
+      })
+    }
     if (u.endsWith('/lessons/L1/captions') && method === 'GET') {
       return json({
         status: 'ready',
-        segments: [{ start_ms: 0, end_ms: 1000, text: 'قديم' }],
+        segments: [{ id: 'seg-1', start_ms: 0, end_ms: 1000, text: 'قديم' }],
       })
     }
     if (u.endsWith('/lessons/L1/captions') && method === 'PUT') {

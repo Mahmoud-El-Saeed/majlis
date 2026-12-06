@@ -101,6 +101,18 @@ services:
       OPENROUTER_FAST_MODEL: ${OPENROUTER_FAST_MODEL:-stealth/tinsel-alpha}
       OPENROUTER_STRONG_MODEL: ${OPENROUTER_STRONG_MODEL:-}
       GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
+      GROQ_STRONG_MODEL: ${GROQ_STRONG_MODEL:-}
+      OPENROUTER_STRONG_MODEL: ${OPENROUTER_STRONG_MODEL:-}
+      # Ticket 03 (ADR-0017): Qdrant dev service in compose; production points
+      # QDRANT_URL at Qdrant Cloud with its infra API key (never a vault key).
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
+      RAG_CHUNK_TOKENS: ${RAG_CHUNK_TOKENS:-800}
+      RAG_CHUNK_OVERLAP_TOKENS: ${RAG_CHUNK_OVERLAP_TOKENS:-150}
+      RAG_TOP_K: ${RAG_TOP_K:-6}
+      RAG_MIN_SCORE: ${RAG_MIN_SCORE:-0.35}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-768}
+      RAG_ANSWER_PROVIDER: ${RAG_ANSWER_PROVIDER:-groq}
       # Seam 3 storage (ticket 05): Cloudflare R2 credentials come from the
       # shell environment (or an `infra/.env` file) — never hardcoded here.
       # R2 CORS (set once in the Cloudflare dashboard for the bucket).
