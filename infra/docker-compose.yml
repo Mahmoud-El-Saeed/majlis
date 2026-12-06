@@ -101,8 +101,6 @@ services:
       OPENROUTER_FAST_MODEL: ${OPENROUTER_FAST_MODEL:-stealth/tinsel-alpha}
       OPENROUTER_STRONG_MODEL: ${OPENROUTER_STRONG_MODEL:-}
       GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
-      GROQ_STRONG_MODEL: ${GROQ_STRONG_MODEL:-}
-      OPENROUTER_STRONG_MODEL: ${OPENROUTER_STRONG_MODEL:-}
       # Ticket 03 (ADR-0017): Qdrant dev service in compose; production points
       # QDRANT_URL at Qdrant Cloud with its infra API key (never a vault key).
       QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
