@@ -52,17 +52,17 @@ def _generator() -> FakeProviderClient:
         assert op.schema is _AnswerOut
         if "سؤال خارجي" in op.text:
             return ProviderResult(
-                structured=_AnswerOut(refused=True, answer="", source_numbers=[])
+                structured=_AnswerOut(refused=True, answer="", source_refs=[])
             )
         if "إجابة فارغة" in op.text:
             return ProviderResult(
-                structured=_AnswerOut(refused=False, answer="  ", source_numbers=[1])
+                structured=_AnswerOut(refused=False, answer="  ", source_refs=["S1"])
             )
         return ProviderResult(
             structured=_AnswerOut(
                 refused=False,
                 answer="التوحيد هو إفراد الله بالعبادة.",
-                source_numbers=[1, 99],
+                source_refs=["S1", "S99"],
             )
         )
 
@@ -105,6 +105,7 @@ async def _index_with_keyword_embedder(lesson_id, vectors) -> None:  # type: ign
         lesson = (
             await db.execute(select(Lesson).where(Lesson.id == uuid.UUID(lesson_id)))
         ).scalars().first()
+        assert lesson is not None
         from app.services.knowledge import process_index_lesson, queue_lesson_index
 
         queue = FakeKnowledgeQueue()
@@ -126,7 +127,7 @@ def _install_clients(client, embedder, generator) -> None:
     app.dependency_overrides[deps.get_llm_provider_clients] = lambda: clients
 
 
-async def _pass_gate(client, course_id, *, questions: int = 20) -> None:
+async def _pass_gate(client, course_id, *, questions: int = 20) -> dict[str, str]:
     """Record a fully-passed eval run for the course as the admin."""
     await create_llm_key(secret="gsk_answer-secret-1234", provider=LlmProvider.groq)
     await create_user_in_db(
@@ -209,13 +210,14 @@ async def test_ask_returns_grounded_citations_after_gate(client) -> None:
     body = r.json()
     assert body["refused"] is False
     assert body["answer"] == "التوحيد هو إفراد الله بالعبادة."
-    # source 99 was dropped; exactly the valid citation remains.
+    # Fabricated ref S99 was dropped; exactly the valid citation remains.
     assert len(body["citations"]) == 1
     citation = CitationOut(**body["citations"][0])
     assert citation.lesson_id == lesson_id
     assert citation.lesson_title == "درس التوحيد"
     assert citation.page_from == 90
     assert citation.source_type in {"voice", "book"}
+    assert isinstance(citation.chunk_index, int)
     assert citation.link.startswith(f"/lessons/{lesson_id}?t=")
     assert "RAW" not in r.text
     assert "خام" not in body["answer"]
@@ -316,6 +318,7 @@ async def test_eval_script_records_pending_run(client) -> None:
                 select(User).where(User.email == "sheikh-answer@example.com")
             )
         ).scalars().first()
+        assert admin is not None
         questions = ["ما التوحيد؟", "سؤال خارجي؟"]
         results = await run_eval_questions(
             db, course_id=course_id, questions=questions, clients=clients, vectors=vectors
@@ -350,6 +353,7 @@ async def test_gate_needs_twenty_questions(client) -> None:
         admin = (
             await db.execute(select(User).where(User.email == "gate-admin3@example.com"))
         ).scalars().first()
+        assert admin is not None
         run = await _record_run(db, course_id, admin, 2)
         from app.models.knowledge import EvalVerdict
         from app.services.knowledge import submit_eval_grades

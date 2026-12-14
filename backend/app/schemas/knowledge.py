@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.models.knowledge import EffectiveGateStatus
 from app.schemas.common import enum_str
 
 
@@ -51,6 +52,9 @@ class ReindexOut(BaseModel):
 
 class KnowledgeAskIn(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
+    # Ticket 04 Slice 4C: absent/null creates a session on the first
+    # completed turn; a supplied id continues that conversation.
+    session_id: str | None = None
 
 
 class CitationOut(BaseModel):
@@ -59,6 +63,10 @@ class CitationOut(BaseModel):
     page_from: int | None = None
     page_to: int | None = None
     source_type: str
+    # Ticket 04: story position of the cited chunk. Defaulted because
+    # stored eval snapshots predate the field and must still validate;
+    # new citations always populate it.
+    chunk_index: int | None = None
     start_ms: int | None = None
     link: str = ""
 
@@ -67,6 +75,27 @@ class KnowledgeAnswerOut(BaseModel):
     refused: bool
     answer: str | None = None
     citations: list[CitationOut] = []
+    # Ticket 04 Slice 4C: the conversation this turn was persisted to.
+    session_id: str | None = None
+
+
+class ChatSessionOut(BaseModel):
+    id: str
+    title: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class ChatMessageOut(BaseModel):
+    position: int
+    role: str
+    text: str
+    refused: bool = False
+    citations: list[dict] = []
+
+
+class ChatSessionDetailOut(ChatSessionOut):
+    messages: list[ChatMessageOut] = []
 
 
 class RagEvalResultOut(BaseModel):
@@ -83,12 +112,30 @@ class RagEvalRunOut(BaseModel):
     id: str
     course_id: str
     created_at: datetime
+    pipeline_version: str | None = None
     results: list[RagEvalResultOut] = []
+
+
+class KnowledgeChatStatusOut(BaseModel):
+    """Member-readable chat availability (ticket 04): the version-aware
+    gate verdict plus this actor's quota state for the course."""
+
+    chat_enabled: bool
+    quota_applies: bool
+    daily_limit: int
+    used_today: int
+    remaining_today: int | None = None
 
 
 class RagLatestEvalOut(BaseModel):
     gate_status: str
     run: RagEvalRunOut | None = None
+    # Ticket 04: a stored pass certifies only its own pipeline version.
+    # ``effective_status`` is what the Admin panel must claim: "stale"
+    # for a pass stamped with any other version than the serving one.
+    stored_pipeline_version: str | None = None
+    serving_pipeline_version: str = ""
+    effective_status: EffectiveGateStatus = EffectiveGateStatus.pending
 
 
 class EvalGradeIn(BaseModel):

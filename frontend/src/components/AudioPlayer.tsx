@@ -28,6 +28,7 @@ export function AudioPlayer({
   fetchUrl,
   onError,
   vtt,
+  startAtSec,
 }: {
   lessonId: string
   fetchUrl: () => Promise<string>
@@ -35,6 +36,11 @@ export function AudioPlayer({
   // Authenticated WebVTT fetched by the page (api.getText). Native <track>
   // cannot send the Bearer token, so cues are parsed and synced here.
   vtt?: string | null
+  // Ticket 04: citation deep-link second (validated by the page via
+  // parseStartParam). Wins over the saved position exactly once —
+  // the periodic silent URL re-fetch must restore the *listened*
+  // position, never yank back to the citation point.
+  startAtSec?: number | null
 }) {
   const audioRef = useRef<HTMLAudioElement | null>(null)
   // True once metadata has loaded. Guards the unmount/pagehide persist so a
@@ -45,6 +51,8 @@ export function AudioPlayer({
   // element: React detaches host refs before passive cleanups, so
   // audioRef.current is null there and reading it would persist 0.
   const positionRef = useRef(0)
+  // startAtSec is consumed by the first metadata load only (see above).
+  const startConsumedRef = useRef(false)
   const [playing, setPlaying] = useState(false)
   const [progress, setProgress] = useState(0)
   const [duration, setDuration] = useState(0)
@@ -379,7 +387,16 @@ export function AudioPlayer({
               const dur = el.duration
               loadedRef.current = true
               setDuration(dur)
-              const restored = clampPosition(readPosition(lessonId) ?? 0, dur)
+              const fromCitation =
+                startAtSec != null &&
+                Number.isFinite(startAtSec) &&
+                startAtSec >= 0 &&
+                !startConsumedRef.current
+              if (fromCitation) startConsumedRef.current = true
+              const restored = clampPosition(
+                fromCitation ? startAtSec : (readPosition(lessonId) ?? 0),
+                dur,
+              )
               el.currentTime = restored
               positionRef.current = restored
               setProgress(restored)

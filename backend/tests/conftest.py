@@ -17,6 +17,7 @@ from app.core.rate_limit import reset_memory_limits
 from app.main import create_app
 from tests.fakes import (
     FakeCaptionsCache,
+    FakeChatCache,
     FakeKnowledgeQueue,
     FakeStorage,
     FakeTranscriptionQueue,
@@ -102,6 +103,7 @@ async def client(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[AsyncClient]
 
     queue = FakeTranscriptionQueue()
     captions_cache = FakeCaptionsCache()
+    chat_cache = FakeChatCache()
     knowledge_queue = FakeKnowledgeQueue()
     vector_store = FakeVectorStore()
 
@@ -111,6 +113,9 @@ async def client(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[AsyncClient]
     def override_captions_cache() -> FakeCaptionsCache:
         return captions_cache
 
+    def override_chat_cache() -> FakeChatCache:
+        return chat_cache
+
     def override_knowledge_queue() -> FakeKnowledgeQueue:
         return knowledge_queue
 
@@ -119,10 +124,12 @@ async def client(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[AsyncClient]
 
     app.dependency_overrides[deps.get_transcription_queue] = override_queue
     app.dependency_overrides[deps.get_captions_cache] = override_captions_cache
+    app.dependency_overrides[deps.get_chat_cache] = override_chat_cache
     app.dependency_overrides[deps.get_knowledge_queue] = override_knowledge_queue
     app.dependency_overrides[deps.get_vector_store] = override_vector_store
     app.state.test_queue = queue  # type: ignore[attr-defined]
     app.state.test_captions_cache = captions_cache  # type: ignore[attr-defined]
+    app.state.test_chat_cache = chat_cache  # type: ignore[attr-defined]
     app.state.test_knowledge_queue = knowledge_queue  # type: ignore[attr-defined]
     app.state.test_vector_store = vector_store  # type: ignore[attr-defined]
 
@@ -158,6 +165,12 @@ async def fake_queue(client) -> FakeTranscriptionQueue:
 async def fake_captions_cache(client) -> FakeCaptionsCache:
     """The in-memory caption cache installed for every test."""
     return client._transport.app.state.test_captions_cache  # type: ignore[union-attr]
+
+
+@pytest_asyncio.fixture
+async def fake_chat_cache(client) -> FakeChatCache:
+    """The in-memory answer cache installed for every test."""
+    return client._transport.app.state.test_chat_cache  # type: ignore[union-attr]
 
 
 @pytest_asyncio.fixture

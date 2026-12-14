@@ -680,6 +680,16 @@
       "ar": "المحادثة الذكية غير متاحة بعد — لم يكتمل تقييم الجودة"
     },
     {
+      "id": "chat_quota_exceeded",
+      "detail": "Daily chat quota exceeded.",
+      "ar": "استُنفدت حصتك اليومية من الاستعلامات — عُد غدًا"
+    },
+    {
+      "id": "chat_session_not_found",
+      "detail": "Chat session not found.",
+      "ar": "المحادثة غير موجودة"
+    },
+    {
       "id": "eval_run_not_found",
       "detail": "Eval run not found.",
       "ar": "تشغيل التقييم غير موجود"

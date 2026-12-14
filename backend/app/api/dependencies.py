@@ -6,6 +6,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.captions_cache import CaptionsCache, RedisCaptionsCache
+from app.core.chat_cache import ChatCache, RedisChatCache
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.knowledge_queue import CeleryKnowledgeQueue, KnowledgeQueue
@@ -116,6 +117,14 @@ def get_captions_cache() -> CaptionsCache:
 
 
 CaptionsCacheDep = Annotated[CaptionsCache, Depends(get_captions_cache)]
+
+
+def get_chat_cache() -> ChatCache:
+    """Answer cache seam (ticket 04); tests override with an in-memory fake."""
+    return RedisChatCache()
+
+
+ChatCacheDep = Annotated[ChatCache, Depends(get_chat_cache)]
 
 
 def get_knowledge_queue() -> KnowledgeQueue:

@@ -194,6 +194,24 @@ class Settings(BaseSettings):
     RAG_EVAL_PASS_RATE: float = 0.8
     PASSAGE_MAX_CHARS: int = 1500
     PASSAGE_LINK_BATCH_SIZE: int = 8
+    # Ticket 04 (Chat surface): deterministic neighbour expansion inside
+    # retrieval, the per-student-per-course daily quota, the Redis answer
+    # cache and the per-minute burst bucket. All are configuration, not
+    # constants; CHAT_EXPAND_RADIUS also feeds the derived pipeline
+    # version, so changing it in production closes course gates until
+    # they are re-evaluated under the new version.
+    CHAT_EXPAND_RADIUS: int = 1
+    CHAT_MAX_EVIDENCE_CHUNKS: int = 18
+    CHAT_MAX_EVIDENCE_TOKENS: int = 10000
+    CHAT_DAILY_QUOTA_PER_STUDENT: int = 30
+    CHAT_CACHE_TTL_SEC: int = 3600
+    CHAT_ASK_RATE_PER_MIN: int = 10
+    # Ticket 04 Slice 4C: stored turns fed back as bounded prompt context
+    # on a follow-up ask. The ticket names the setting for turns and pins
+    # the default to 6 messages.
+    CHAT_HISTORY_TURNS: int = 6
+    # Ticket 04 Slice 4C: config cap clamping the sessions-list page size.
+    CHAT_SESSIONS_LIST_MAX: int = 200
 
     def smtp_credentials(self) -> tuple[str, str] | None:
         """Credentials for SMTP auth, or None when the relay is unauthenticated.

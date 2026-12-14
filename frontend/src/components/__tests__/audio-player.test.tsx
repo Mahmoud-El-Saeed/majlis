@@ -42,9 +42,14 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function renderReadyPlayer(fetchUrl = async () => 'https://example.com/lesson.mp3') {
+async function renderReadyPlayer(
+  fetchUrl = async () => 'https://example.com/lesson.mp3',
+  startAtSec?: number | null,
+) {
   const onError = vi.fn()
-  const ui = render(<AudioPlayer lessonId="L1" fetchUrl={fetchUrl} onError={onError} />)
+  const ui = render(
+    <AudioPlayer lessonId="L1" fetchUrl={fetchUrl} onError={onError} startAtSec={startAtSec} />,
+  )
   await waitFor(() => {
     expect(ui.container.querySelector('audio')).not.toBeNull()
   })
@@ -368,5 +373,38 @@ describe('AudioPlayer captions (ticket 02)', () => {
     mockMedia()
     render(<AudioPlayer lessonId="L1" fetchUrl={async () => 'https://example.com/a.mp3'} vtt="WEBVTT\n" />)
     expect(screen.queryByTestId('caption-cue')).toBeNull()
+  })
+
+  // Ticket 04: a chat citation's ?t= wins over the saved position, once.
+  it('startAtSec beats the stored position on first load', async () => {
+    mockMedia()
+    setStoredPosition('42')
+    const { audio } = await renderReadyPlayer(undefined, 90)
+    Object.defineProperty(audio, 'duration', { value: 300, configurable: true })
+    fireEvent.loadedMetadata(audio)
+    expect(await screen.findByText('01:30')).toBeInTheDocument()
+  })
+
+  it('invalid startAtSec falls back to the stored position', async () => {
+    mockMedia()
+    setStoredPosition('42')
+    const { audio } = await renderReadyPlayer(undefined, -5)
+    Object.defineProperty(audio, 'duration', { value: 300, configurable: true })
+    fireEvent.loadedMetadata(audio)
+    expect(await screen.findByText('00:42')).toBeInTheDocument()
+  })
+
+  it('startAtSec is consumed once: a later metadata load restores the stored position', async () => {
+    mockMedia()
+    setStoredPosition('42')
+    const { audio } = await renderReadyPlayer(undefined, 90)
+    Object.defineProperty(audio, 'duration', { value: 300, configurable: true })
+    fireEvent.loadedMetadata(audio)
+    expect(await screen.findByText('01:30')).toBeInTheDocument()
+
+    // Silent URL re-fetch fires loadedMetadata again on the same mount:
+    // it must restore the saved position, not yank back to the citation.
+    fireEvent.loadedMetadata(audio)
+    expect(await screen.findByText('00:42')).toBeInTheDocument()
   })
 })

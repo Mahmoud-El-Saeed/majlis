@@ -3,6 +3,7 @@ import {
   PLAYBACK_RATES,
   SKIP_SECONDS,
   clampPosition,
+  parseStartParam,
   positionKey,
   readPosition,
   writePosition,
@@ -74,5 +75,22 @@ describe('speed options', () => {
     expect(PLAYBACK_RATES).toContain(0.75)
     expect(PLAYBACK_RATES).toContain(1)
     expect(PLAYBACK_RATES).toContain(2)
+  })
+})
+
+describe('parseStartParam (ticket 04 citation deep-link)', () => {
+  it('accepts plain and fractional seconds', () => {
+    expect(parseStartParam('90')).toBe(90)
+    expect(parseStartParam('0')).toBe(0)
+    expect(parseStartParam('4.5')).toBe(4.5)
+  })
+
+  it('rejects absent, blank, negative and non-numeric values', () => {
+    expect(parseStartParam(null)).toBeNull()
+    expect(parseStartParam('')).toBeNull()
+    expect(parseStartParam('  ')).toBeNull()
+    expect(parseStartParam('-3')).toBeNull()
+    expect(parseStartParam('soon')).toBeNull()
+    expect(parseStartParam('12x')).toBeNull()
   })
 })

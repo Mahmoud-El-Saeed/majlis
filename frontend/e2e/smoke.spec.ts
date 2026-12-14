@@ -22,16 +22,18 @@ test('shell: RTL home with Andalusian hero + auth routes', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /حساب جديد/ })).toBeVisible()
 })
 
-test('shell: vault requires auth; the chat route is removed until ticket 12', async ({ page }) => {
+test('shell: vault and chat routes require auth', async ({ page }) => {
   await page.goto('/admin/vault')
   // Admin guard redirects anon to login; stub note visible when authed.
   // Anon assertion: redirected to login (no vault API attempted).
   await expect(page).toHaveURL(/\/login/)
 
-  // Ticket 24: /courses/:id/chat no longer exists — it must fall to 404
-  // (RAG/vault/eval gate do not exist yet, so a stub chat would mislead).
+  // Ticket 04: the per-course chat route exists again (RequireAuth);
+  // anon visitors redirect to login exactly like every other
+  // authenticated surface. The answering flow itself is covered by
+  // chat.spec.ts against the fake API.
   await page.goto('/courses/c1/chat')
-  await expect(page.getByRole('heading', { name: '404' })).toBeVisible()
+  await expect(page).toHaveURL(/\/login/)
 })
 
 test('shell: exam gating — anon redirected, writer message documented', async ({ page }) => {

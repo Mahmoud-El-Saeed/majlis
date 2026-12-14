@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
 import { api } from '../api/http'
@@ -14,6 +14,7 @@ import type {
   StudentExamOut,
 } from '../api/types'
 import { canViewContent } from '../features/enrollment/gates'
+import { parseStartParam } from '../features/media/playback'
 import { courseHasBook, matchesArabic, openAttachmentFile } from '../features/courses/helpers'
 import { hasAnswerLeak, isScoreVisible } from '../features/exams/helpers'
 import { localizeDetail, str, transcriptionErrorAr, transcriptionStatusAr } from '../i18n'
@@ -130,6 +131,19 @@ export function CoursePage() {
           <p>لم تنضم بعد — استخدم صندوق الانضمام في لوحتك.</p>
           <Link to="/dashboard" className="btn-primary transition-ui mt-3 inline-block rounded-xl px-4 py-1.5">
             إلى لوحتك للانضمام
+          </Link>
+        </div>
+      )}
+      {/* Ticket 04: owner/admin preview has no enrollment row, so
+          canView is false for them — a loaded course (backend can_view)
+          with no row means writer preview and keeps the chat link. */}
+      {(canView || (myEnrollment.data === null && !!course.data)) && (
+        <div className="mt-4">
+          <Link
+            to={`/courses/${id}/chat`}
+            className="btn-secondary transition-ui inline-block rounded-xl px-4 py-1.5"
+          >
+            {str.askLessons}
           </Link>
         </div>
       )}
@@ -344,6 +358,9 @@ function Attachments({ courseId, lessonId }: { courseId: string; lessonId: strin
 
 export function LessonPage() {
   const { id = '' } = useParams()
+  const [searchParams] = useSearchParams()
+  // Ticket 04: chat citations land at the exact moment (?t=<seconds>).
+  const startAtSec = parseStartParam(searchParams.get('t'))
   const qc = useQueryClient()
   const lesson = useQuery({
     queryKey: ['lesson', id],
@@ -426,6 +443,7 @@ export function LessonPage() {
               <AudioPlayer
                 key={id}
                 lessonId={id}
+                startAtSec={startAtSec}
                 vtt={captions.data ?? null}
                 fetchUrl={async () => {
                   const p = await api.get<PlayOut>(`/lessons/${id}/play`)

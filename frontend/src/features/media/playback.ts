@@ -11,6 +11,18 @@ export function positionKey(lessonId: string): string {
   return `${PREFIX}${lessonId}`
 }
 
+/**
+ * Citation deep-link start (ticket 04): the `?t=` seconds a chat
+ * citation lands on. Null for absent/blank/invalid values so the
+ * saved-position restore stays in charge; clamping to the real
+ * duration happens in the player once metadata lands.
+ */
+export function parseStartParam(raw: string | null): number | null {
+  if (!raw || !raw.trim()) return null
+  const v = Number(raw)
+  return Number.isFinite(v) && v >= 0 ? v : null
+}
+
 /** Stored position for a lesson; null when absent, unreadable, or invalid. */
 export function readPosition(lessonId: string): number | null {
   try {

@@ -28,6 +28,12 @@ describe('i18n detail mapping', () => {
     expect(msg).toMatch(/غير متاحة حاليًا/)
     expect(msg).not.toMatch(/حاول مجددًا|أعد المحاولة/)
   })
+  it('maps the ticket-04 chat quota detail without a retry promise', () => {
+    const msg = localizeDetail('Daily chat quota exceeded.')
+    expect(msg).toMatch(/حصتك اليومية/)
+    expect(msg).toMatch(/غدًا/)
+    expect(msg).not.toMatch(/حاول مجددًا|أعد المحاولة/)
+  })
   it('maps login failures to actionable Arabic', () => {
     expect(localizeDetail('Incorrect email or password.')).toMatch(/غير صحيحة/)
     expect(localizeDetail('Please verify your email before logging in.')).toMatch(/لم تُفعّل/)

@@ -168,4 +168,9 @@ async def delete_lesson(db: AsyncSession, actor: User, lesson_id: str) -> None:
         raise CourseNotFound("Course not found.")
     if not can_write(actor, course):
         raise LessonForbidden("Not authorized.")
+    # Ticket 04: cached chat answers over this lesson must become
+    # unreachable in the same transaction that removes the lesson.
+    from app.services.knowledge import bump_knowledge_version
+
+    await bump_knowledge_version(db, course.id)
     await lesson_repository.delete(db, lesson)

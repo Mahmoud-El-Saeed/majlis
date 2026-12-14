@@ -106,6 +106,9 @@ class FakeVectorStore:
         # collection name -> point id -> (vector, payload)
         self.collections: dict[str, dict[str, tuple[tuple[float, ...], dict]]] = {}
         self.dimensions: dict[str, int] = {}
+        # Ticket 04: payload indexes ensured per collection (names only;
+        # the fake filters in Python, but tests assert ensure ran).
+        self.payload_indexes: dict[str, set[str]] = {}
 
     @staticmethod
     def _name(course_id) -> str:  # type: ignore[no-untyped-def]
@@ -117,6 +120,12 @@ class FakeVectorStore:
         name = self._name(course_id)
         self.collections.setdefault(name, {})
         self.dimensions[name] = dimensions
+        await self.ensure_indexes(course_id)
+
+    async def ensure_indexes(self, course_id) -> None:  # type: ignore[no-untyped-def]
+        self.payload_indexes.setdefault(
+            self._name(course_id), {"lesson_id", "source_type", "chunk_index"}
+        )
 
     async def upsert(self, course_id, points: list) -> None:  # type: ignore[no-untyped-def]
         name = self._name(course_id)
@@ -153,6 +162,24 @@ class FakeVectorStore:
         hits.sort(key=lambda h: h.score, reverse=True)
         return hits[:limit]
 
+    async def fetch_by_chunk_range(self, course_id, lesson_id, source_type, lo, hi):  # type: ignore[no-untyped-def]
+        """Ticket 04 neighbour fetch with the real store's semantics:
+        same lesson+source, chunk_index in [lo, hi], story order."""
+        from app.core.vector_store import VectorHit
+
+        await self.ensure_indexes(course_id)
+        bucket = self.collections.get(self._name(course_id), {})
+        hits = [
+            VectorHit(id=pid, score=0.0, payload=dict(payload))
+            for pid, (_vec, payload) in bucket.items()
+            if payload.get("lesson_id") == str(lesson_id)
+            and payload.get("source_type") == source_type
+            and isinstance(payload.get("chunk_index"), int)
+            and lo <= payload["chunk_index"] <= hi
+        ]
+        hits.sort(key=lambda hit: hit.payload["chunk_index"])
+        return hits
+
     async def close(self) -> None:
         return None
 
@@ -184,6 +211,33 @@ class FakeCaptionsCache:
 
     async def delete(self, key: str) -> None:
         self.data.pop(key, None)
+
+
+class FakeChatCache:
+    """In-memory answer cache (ticket 04) with the Redis seam contract.
+
+    ``fail=True`` makes every operation raise, proving cache errors
+    degrade to misses instead of failing asks.
+    """
+
+    def __init__(self, *, fail: bool = False) -> None:
+        self.data: dict[str, str] = {}
+        self.fail = fail
+
+    async def get(self, key: str) -> str | None:
+        if self.fail:
+            raise RuntimeError("chat cache down")
+        return self.data.get(key)
+
+    async def set(self, key: str, value: str, ttl: int) -> None:
+        if self.fail:
+            raise RuntimeError("chat cache down")
+        self.data[key] = value
+
+
+class FailingChatCache(FakeChatCache):
+    def __init__(self) -> None:
+        super().__init__(fail=True)
 
 
 class FakeProviderClient:

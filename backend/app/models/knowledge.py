@@ -1,13 +1,17 @@
 import enum
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
+    String,
     Text,
     UniqueConstraint,
     Uuid,
@@ -39,6 +43,24 @@ class RagGateStatus(enum.StrEnum):
     pending = "pending"
     passed = "passed"
     failed = "failed"
+
+
+class ChatMessageRole(enum.StrEnum):
+    """Who wrote one stored chat message (ticket 04, Slice 4C)."""
+
+    user = "user"
+    assistant = "assistant"
+
+
+class EffectiveGateStatus(enum.StrEnum):
+    """Ticket 04 derived verdict (not a column): the stored status
+    re-judged against the serving pipeline version — a pass stamped
+    with another version reads ``stale``, never ``passed``."""
+
+    pending = "pending"
+    passed = "passed"
+    failed = "failed"
+    stale = "stale"
 
 
 class BookPassage(Base):
@@ -111,6 +133,10 @@ class RagEvalRun(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
+    # Ticket 04: the pipeline version that produced this run, derived via
+    # pipeline_version_for(mode, radius, prompt_version) — never a
+    # hand-maintained string. NULL only on rows predating the column.
+    pipeline_version: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
 
 class RagEvalResult(Base):
@@ -161,6 +187,9 @@ class RagQualityGate(Base):
         default=RagGateStatus.pending,
         server_default="pending",
     )
+    # Ticket 04: the pipeline version the recorded verdict certifies.
+    # Chat opens only when this equals the currently serving version.
+    pipeline_version: Mapped[str | None] = mapped_column(String(120), nullable=True)
     graded_by: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -171,4 +200,107 @@ class RagQualityGate(Base):
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
         onupdate=lambda: datetime.now(UTC),
+    )
+
+
+class ChatDailyUsage(Base):
+    """Atomic per-UTC-day chat question counter (ticket 04).
+
+    The Chat surface's cost bound: one row per (student, course, day),
+    claimed with a conditional upsert before any provider call, exactly
+    like ``LlmKeyDailyUsage`` — counting from an audit log would race,
+    and a Redis counter would silently reset the quota on flush.
+    """
+
+    __tablename__ = "chat_daily_usage"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    course_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True
+    )
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    attempted: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+    __table_args__ = (
+        CheckConstraint("attempted >= 0", name="ck_chat_daily_usage_attempted"),
+    )
+
+
+class ChatSession(Base):
+    """One student's per-course conversation (ticket 04, Slice 4C).
+
+    Product history Majlis owns in Postgres — never LangGraph execution
+    state. Ownership is per-user regardless of role: an admin previews
+    chat with their *own* sessions and can never read a student's.
+    Hard delete cascades to messages (and account/course deletion
+    cascades here by FK); there is no purge job in v1.
+    """
+
+    __tablename__ = "chat_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    course_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("courses.id", ondelete="CASCADE"), index=True
+    )
+    # First user question, server-truncated by the chat service.
+    title: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+    )
+
+
+# The sessions list reads newest-activity first per (user, course).
+Index(
+    "ix_chat_sessions_user_course_updated_desc",
+    ChatSession.user_id,
+    ChatSession.course_id,
+    ChatSession.updated_at.desc(),
+)
+
+
+class ChatMessage(Base):
+    """One stored turn half (ticket 04, Slice 4C): a user question or the
+    assistant's completed answer/refusal. `position` is assigned
+    sequentially in the append transaction — ordering never depends on
+    timestamp ties. `citations` is a JSON snapshot of the answer DTO
+    (citations only, never source text); `pipeline_version` stamps the
+    serving pipeline that produced the turn, for later eval/debugging.
+    `refused` is meaningful on assistant rows only.
+    """
+
+    __tablename__ = "chat_messages"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("chat_sessions.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    role: Mapped[ChatMessageRole] = mapped_column(
+        SQLEnum(
+            ChatMessageRole,
+            name="chat_message_role",
+            native_enum=True,
+            validate_strings=True,
+        ),
+    )
+    text: Mapped[str] = mapped_column(Text)
+    refused: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    citations: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    pipeline_version: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+
+    __table_args__ = (
+        UniqueConstraint("session_id", "position", name="uq_chat_messages_session_position"),
     )

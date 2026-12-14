@@ -104,6 +104,7 @@ export type CitationOut = {
   page_from?: number | null
   page_to?: number | null
   source_type: string
+  chunk_index?: number | null
   start_ms?: number | null
   link?: string
 }
@@ -111,6 +112,31 @@ export type KnowledgeAnswerOut = {
   refused: boolean
   answer?: string | null
   citations: CitationOut[]
+  // Ticket 04 Slice 4C: conversation the turn was persisted to.
+  session_id?: string | null
+}
+export type ChatSessionOut = {
+  id: string
+  title: string
+  created_at: string
+  updated_at: string
+}
+export type ChatMessageOut = {
+  position: number
+  role: 'user' | 'assistant'
+  text: string
+  refused: boolean
+  citations: CitationOut[]
+}
+export type ChatSessionDetailOut = ChatSessionOut & {
+  messages: ChatMessageOut[]
+}
+export type KnowledgeChatStatusOut = {
+  chat_enabled: boolean
+  quota_applies: boolean
+  daily_limit: number
+  used_today: number
+  remaining_today?: number | null
 }
 export type RagEvalResultOut = {
   id: string
@@ -130,6 +156,9 @@ export type RagEvalRunOut = {
 export type RagLatestEvalOut = {
   gate_status: string
   run?: RagEvalRunOut | null
+  stored_pipeline_version?: string | null
+  serving_pipeline_version?: string
+  effective_status?: string
 }
 
 export type CaptionSegmentOut = {

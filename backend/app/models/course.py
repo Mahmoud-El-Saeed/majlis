@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, Uuid
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -28,4 +28,11 @@ class Course(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+    # Ticket 04: cache epoch for chat answers. Bumped in the same
+    # transaction that changes indexed content (index-lesson success,
+    # lesson delete); the answer-cache key carries it, so stale answers
+    # become unreachable without any delete-prefix sweep.
+    knowledge_version: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0"
     )

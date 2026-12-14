@@ -5,6 +5,12 @@ to grade in the app. Chat stays unavailable until a pass is recorded.
 Usage (from backend/):
     uv run python scripts/eval_rag.py --course-id <uuid> --admin-email a@b.c
         [--questions eval/questions_ar.json] [--out eval-results.json]
+        [--arm a|b]
+
+Ticket 04: --arm a answers with neighbour expansion off (radius 0),
+--arm b (default) with the serving radius. The run is stamped with
+pipeline_version_for("oneshot", radius, PROMPT_VERSION), so only the
+serving arm's grades can open chat — an arm-A pass stays closed.
 """
 
 import argparse
@@ -23,7 +29,12 @@ from app.core.database import build_engine
 from app.core.llm.providers import build_provider_clients
 from app.core.vector_store import build_vector_store
 from app.models.user import User
-from app.services.knowledge import record_eval_run, run_eval_questions
+from app.services.knowledge import (
+    PROMPT_VERSION,
+    pipeline_version_for,
+    record_eval_run,
+    run_eval_questions,
+)
 
 
 def load_questions(path: Path) -> list[str]:
@@ -45,6 +56,8 @@ async def main_async(args: argparse.Namespace) -> int:
     engine = build_engine()
     factory = async_sessionmaker(engine, expire_on_commit=False)
     vectors = build_vector_store(settings.QDRANT_URL, settings.QDRANT_API_KEY)
+    radius = 0 if args.arm == "a" else settings.CHAT_EXPAND_RADIUS
+    pipeline_version = pipeline_version_for("oneshot", radius, PROMPT_VERSION)
     try:
         async with factory() as db:
             admin = (
@@ -59,6 +72,7 @@ async def main_async(args: argparse.Namespace) -> int:
                 questions=questions,
                 clients=build_provider_clients(),
                 vectors=vectors,
+                expand_radius=radius,
             )
             run = await record_eval_run(
                 db,
@@ -66,6 +80,7 @@ async def main_async(args: argparse.Namespace) -> int:
                 admin=admin,
                 results=results,
                 questions=questions,
+                pipeline_version=pipeline_version,
             )
     finally:
         await vectors.close()
@@ -74,6 +89,8 @@ async def main_async(args: argparse.Namespace) -> int:
     payload = {
         "run_id": str(run.id),
         "course_id": args.course_id,
+        "arm": args.arm,
+        "pipeline_version": pipeline_version,
         "results": [
             {
                 "question": question,
@@ -98,6 +115,7 @@ def main() -> None:
     default_questions = Path(__file__).resolve().parents[1] / "eval" / "questions_ar.json"
     parser.add_argument("--questions", default=str(default_questions))
     parser.add_argument("--out", default="eval-results.json")
+    parser.add_argument("--arm", choices=["a", "b"], default="b")
     args = parser.parse_args()
     raise SystemExit(asyncio.run(main_async(args)))
 

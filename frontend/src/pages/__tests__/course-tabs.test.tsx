@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { CoursePage } from '../Course'
 
-function stubCourse() {
+function stubCourse(enrollmentStatus = 'approved') {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
@@ -15,7 +15,14 @@ function stubCourse() {
         })
       }
       if (u.endsWith('/my-enrollment')) {
-        return new Response(JSON.stringify({ status: 'approved' }), { status: 200 })
+        return new Response(
+          JSON.stringify(
+            enrollmentStatus === 'none'
+              ? null
+              : { status: enrollmentStatus, course_title: 'سلسلة' },
+          ),
+          { status: 200 },
+        )
       }
       if (u.endsWith('/lessons')) {
         return new Response(
@@ -137,5 +144,28 @@ describe('course lessons/exams tabs', () => {
       'href',
       '/exams/E1',
     )
+  })
+
+  it('ticket 04: viewers get the chat entry link', async () => {
+    stubCourse()
+    renderCourse()
+    const link = await screen.findByRole('link', { name: 'اسأل الدروس' })
+    expect(link).toHaveAttribute('href', '/courses/C1/chat')
+  })
+
+  it('ticket 04: an owner without an enrollment row still gets the chat link', async () => {
+    // stubCourse('none') = my-enrollment null; the course read succeeds
+    // (backend can_view for the owner), which is the preview signal.
+    stubCourse('none')
+    renderCourse()
+    const link = await screen.findByRole('link', { name: 'اسأل الدروس' })
+    expect(link).toHaveAttribute('href', '/courses/C1/chat')
+  })
+
+  it('ticket 04: a pending student gets the status card, never the chat link', async () => {
+    stubCourse('pending')
+    renderCourse()
+    expect(await screen.findByTestId('enrollment-status-card')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'اسأل الدروس' })).toBeNull()
   })
 })

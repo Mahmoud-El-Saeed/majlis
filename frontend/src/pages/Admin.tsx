@@ -186,10 +186,13 @@ function RagGatePanel() {
   })
 
   const gateStatus = latest.data?.gate_status
+  // Ticket 04: claim the effective verdict — a pass stamped with another
+  // pipeline version is stale, and the panel must not say chat is open.
+  const effectiveStatus = latest.data?.effective_status ?? gateStatus
   const gateLabel =
-    gateStatus === 'passed'
+    effectiveStatus === 'passed'
       ? str.ragGatePassed
-      : gateStatus === 'failed'
+      : effectiveStatus === 'failed'
         ? str.ragGateFailed
         : str.ragGatePending
 
@@ -222,6 +225,14 @@ function RagGatePanel() {
           <p className="text-sm font-bold" role="status">
             {gateLabel}
           </p>
+          {effectiveStatus === 'stale' && (
+            <p
+              className="mt-1 inline-block rounded-full border px-2 py-0.5 text-xs font-bold"
+              style={{ borderColor: 'var(--gold)', color: 'var(--secondary)' }}
+            >
+              {str.ragGateStale}
+            </p>
+          )}
           {!latest.data?.run && <p className="muted-t text-sm">{str.ragGateNoRun}</p>}
           {(latest.data?.run?.results ?? []).map((row) => {
             const value = verdicts[row.id] ?? ''

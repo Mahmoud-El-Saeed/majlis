@@ -1,7 +1,10 @@
-from fastapi import APIRouter, HTTPException
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, Response
 
 from app.api.dependencies import (
     AdminDep,
+    ChatCacheDep,
     ConfirmRateLimitDep,
     CurrentUserDep,
     DbDep,
@@ -10,13 +13,18 @@ from app.api.dependencies import (
     VectorStoreDep,
 )
 from app.core.llm.providers import ProviderFailure
-from app.models.knowledge import EvalVerdict
+from app.models.knowledge import EvalVerdict, RagGateStatus
+from app.schemas.common import enum_str
 from app.schemas.knowledge import (
     BookPassagesOut,
+    ChatMessageOut,
+    ChatSessionDetailOut,
+    ChatSessionOut,
     EvalGradesIn,
     ExplanationLinksIn,
     KnowledgeAnswerOut,
     KnowledgeAskIn,
+    KnowledgeChatStatusOut,
     KnowledgeStatusOut,
     RagEvalResultOut,
     RagEvalRunOut,
@@ -25,12 +33,14 @@ from app.schemas.knowledge import (
     to_knowledge_status,
 )
 from app.services import book_mapping
+from app.services import chat as chat_service
 from app.services import knowledge as knowledge_service
 from app.services.book_mapping import (
     BookMappingConflict,
     BookMappingError,
     BookMappingNotFound,
 )
+from app.services.chat import ChatBurstLimited, ChatQuotaExceeded
 from app.services.course_service import CourseForbidden, CourseNotFound
 from app.services.knowledge import (
     KnowledgeError,
@@ -68,6 +78,7 @@ def _run_out(run, results):  # type: ignore[no-untyped-def]
         id=str(run.id),
         course_id=str(run.course_id),
         created_at=run.created_at,
+        pipeline_version=run.pipeline_version,
         results=[
             RagEvalResultOut(
                 id=str(r.id),
@@ -153,15 +164,25 @@ async def ask_course(
     user: CurrentUserDep,
     clients: LlmClientsDep,
     vectors: VectorStoreDep,
+    cache: ChatCacheDep,
     course_id: str,
     data: KnowledgeAskIn,
 ) -> KnowledgeAnswerOut:
     try:
-        result = await knowledge_service.ask_endpoint(
-            db, user, course_id, data.question, clients, vectors
+        result = await chat_service.ask_chat(
+            db,
+            user,
+            course_id,
+            data.question,
+            clients=clients,
+            vectors=vectors,
+            cache=cache,
+            session_id=data.session_id,
         )
     except KnowledgeGateClosed as e:
         raise HTTPException(status_code=409, detail=e.message) from None
+    except (ChatQuotaExceeded, ChatBurstLimited) as e:
+        raise HTTPException(status_code=429, detail=e.message) from None
     except (KnowledgeError, CourseNotFound, CourseForbidden) as e:
         raise HTTPException(
             status_code=_error_status(e, busy=True), detail=e.message  # type: ignore[attr-defined]
@@ -171,7 +192,131 @@ async def ask_course(
     except ProviderFailure:
         raise HTTPException(status_code=503, detail="The AI provider call failed.") from None
     return KnowledgeAnswerOut(
-        refused=result.refused, answer=result.answer, citations=result.citations
+        refused=result.refused,
+        answer=result.answer,
+        citations=result.citations,
+        session_id=result.session_id,
+    )
+
+
+@router.get(
+    "/courses/{course_id}/knowledge/chat-status",
+    response_model=KnowledgeChatStatusOut,
+)
+async def get_chat_status(
+    db: DbDep, user: CurrentUserDep, course_id: str
+) -> KnowledgeChatStatusOut:
+    try:
+        status = await chat_service.chat_status(db, user, course_id)
+    except (KnowledgeError, CourseNotFound, CourseForbidden) as e:
+        raise HTTPException(
+            status_code=_error_status(e), detail=e.message  # type: ignore[attr-defined]
+        ) from None
+    return KnowledgeChatStatusOut(
+        chat_enabled=status.chat_enabled,
+        quota_applies=status.quota_applies,
+        daily_limit=status.daily_limit,
+        used_today=status.used_today,
+        remaining_today=status.remaining_today,
+    )
+
+
+@router.get(
+    "/courses/{course_id}/knowledge/chat-sessions",
+    response_model=list[ChatSessionOut],
+)
+async def list_chat_sessions(
+    db: DbDep,
+    user: CurrentUserDep,
+    course_id: str,
+    # Page size; the service clamps it to CHAT_SESSIONS_LIST_MAX (config).
+    limit: Annotated[int, Query(ge=1)] = 50,
+) -> list[ChatSessionOut]:
+    try:
+        sessions = await chat_service.list_chat_sessions(
+            db, user, course_id, limit=limit
+        )
+    except (KnowledgeError, CourseNotFound, CourseForbidden) as e:
+        raise HTTPException(
+            status_code=_error_status(e), detail=e.message  # type: ignore[attr-defined]
+        ) from None
+    return [
+        ChatSessionOut(
+            id=str(s.id),
+            title=s.title,
+            created_at=s.created_at,
+            updated_at=s.updated_at,
+        )
+        for s in sessions
+    ]
+
+
+@router.get(
+    "/courses/{course_id}/knowledge/chat-sessions/{session_id}",
+    response_model=ChatSessionDetailOut,
+)
+async def get_chat_session(
+    db: DbDep,
+    user: CurrentUserDep,
+    course_id: str,
+    session_id: str,
+) -> ChatSessionDetailOut:
+    try:
+        session, messages = await chat_service.get_chat_session(
+            db, user, course_id, session_id
+        )
+    except (KnowledgeError, CourseNotFound, CourseForbidden) as e:
+        raise HTTPException(
+            status_code=_error_status(e), detail=e.message  # type: ignore[attr-defined]
+        ) from None
+    return ChatSessionDetailOut(
+        id=str(session.id),
+        title=session.title,
+        created_at=session.created_at,
+        updated_at=session.updated_at,
+        messages=[
+            ChatMessageOut(
+                position=m.position,
+                role=enum_str(m.role),
+                text=m.text,
+                refused=m.refused,
+                citations=m.citations or [],
+            )
+            for m in messages
+        ],
+    )
+
+
+@router.delete(
+    "/courses/{course_id}/knowledge/chat-sessions/{session_id}",
+    status_code=204,
+)
+async def delete_chat_session(
+    db: DbDep,
+    user: CurrentUserDep,
+    course_id: str,
+    session_id: str,
+) -> Response:
+    try:
+        await chat_service.delete_chat_session(db, user, course_id, session_id)
+    except (KnowledgeError, CourseNotFound, CourseForbidden) as e:
+        raise HTTPException(
+            status_code=_error_status(e), detail=e.message  # type: ignore[attr-defined]
+        ) from None
+    return Response(status_code=204)
+
+
+def _latest_eval_out(run, results, gate) -> RagLatestEvalOut:  # type: ignore[no-untyped-def]
+    """Ticket 04: the panel must claim the *effective* verdict — a pass
+    stamped with another pipeline version is stale, not passed."""
+    status = gate.status if gate is not None else RagGateStatus.pending
+    stored = gate.pipeline_version if gate is not None else None
+    return RagLatestEvalOut(
+        gate_status=str(status),
+        run=_run_out(run, results),
+        stored_pipeline_version=stored,
+        serving_pipeline_version=knowledge_service.serving_pipeline_version(),
+        effective_status=knowledge_service.effective_gate_status(status, stored),
     )
 
 
@@ -180,12 +325,12 @@ async def latest_eval(
     db: DbDep, user: AdminDep, course_id: str
 ) -> RagLatestEvalOut:
     try:
-        run, results, gate_status = await knowledge_service.latest_eval_run(db, course_id)
+        run, results, gate = await knowledge_service.latest_eval_run(db, course_id)
     except (KnowledgeError, CourseNotFound) as e:
         raise HTTPException(
             status_code=_error_status(e), detail=e.message  # type: ignore[attr-defined]
         ) from None
-    return RagLatestEvalOut(gate_status=str(gate_status), run=_run_out(run, results))
+    return _latest_eval_out(run, results, gate)
 
 
 @router.put(
@@ -209,9 +354,9 @@ async def submit_grades(
         await knowledge_service.submit_eval_grades(
             db, actor=user, course_id=course_id, run_id=run_id, grades=grades
         )
-        run, results, gate_status = await knowledge_service.latest_eval_run(db, course_id)
+        run, results, gate = await knowledge_service.latest_eval_run(db, course_id)
     except (KnowledgeError, CourseNotFound) as e:
         raise HTTPException(
             status_code=_error_status(e), detail=e.message  # type: ignore[attr-defined]
         ) from None
-    return RagLatestEvalOut(gate_status=str(gate_status), run=_run_out(run, results))
+    return _latest_eval_out(run, results, gate)

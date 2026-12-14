@@ -268,6 +268,35 @@ export const str = {
   ragGradeFail: 'راسب',
   ragCourse: 'السلسلة',
   ragSelectCourse: 'اختر سلسلة',
+  // Ticket 04: a stored pass under another pipeline version is stale.
+  ragGateStale: 'اجتاز بنسخة قديمة — أعد التشغيل والتقييم',
+  // Ticket 04: per-course chat surface.
+  chatTitle: 'المحادثة الذكية',
+  chatHint: 'اسأل من الدروس فقط — كل إجابة بمرجع الدرس والوقت.',
+  chatPlaceholder: 'اكتب سؤالك من محتوى الدروس…',
+  chatAsk: 'اسأل',
+  askLessons: 'اسأل الدروس',
+  chatThinking: 'جارٍ التفكير…',
+  chatRefused: 'هذا غير مشروح في الدروس',
+  // Gate/quota copy comes from details.json via localizeDetail (single
+  // source); only the never-joined prompt lives here.
+  chatJoinPrompt: 'لم تنضم بعد — استخدم صندوق الانضمام في لوحتك.',
+  chatJoinCta: 'إلى لوحتك للانضمام',
+  chatSourceVoice: 'من التسجيل',
+  chatSourceBook: 'من الكتاب',
+  chatRemainingToday: (n: number): string => `المتبقي اليوم: ${n}`,
+  chatYou: 'أنت',
+  chatAnswer: 'الإجابة',
+  // Ticket 04 Slice 4C: server-persisted conversation history.
+  chatSessions: 'محادثاتي',
+  chatNew: 'محادثة جديدة',
+  chatNoSessions: 'لا توجد محادثات بعد — أول سؤال لك يبدأ واحدة.',
+  chatDeleteTitle: 'حذف المحادثة',
+  chatDeleteMessage: (title: string): string =>
+    `ستُحذف «${title}» نهائيًا مع كل رسائلها.`,
+  chatDeleteConfirm: 'احذف المحادثة',
+  chatDeleteShort: 'حذف',
+  chatDeleteSessionLabel: (title: string): string => `حذف: ${title}`,
 } as const
 
 // Ticket 01: outcomes are a native DB enum; one Arabic label here keeps the

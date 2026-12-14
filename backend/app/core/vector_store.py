@@ -30,8 +30,15 @@ def collection_name(course_id: uuid.UUID) -> str:
     return f"course_{course_id.hex}"
 
 
+# Story-order sentinel: points predating chunk_index (ticket 04) sort
+# after every indexed chunk within their (lesson, source) group.
+UNINDEXED_CHUNK_LAST = 1 << 62
+
+
 class VectorStore(Protocol):
     async def ensure_collection(self, course_id: uuid.UUID, dimensions: int) -> None: ...
+
+    async def ensure_indexes(self, course_id: uuid.UUID) -> None: ...
 
     async def upsert(self, course_id: uuid.UUID, points: list[VectorPoint]) -> None: ...
 
@@ -46,28 +53,66 @@ class VectorStore(Protocol):
         score_threshold: float | None = None,
     ) -> list[VectorHit]: ...
 
+    async def fetch_by_chunk_range(
+        self,
+        course_id: uuid.UUID,
+        lesson_id: uuid.UUID,
+        source_type: str,
+        lo: int,
+        hi: int,
+    ) -> list[VectorHit]: ...
+
     async def close(self) -> None: ...
 
 
 class QdrantVectorStore:
+    # Ticket 04: payload indexes for the neighbour-fetch filter. Created
+    # at collection-ingestion time (see ensure_indexes), never per ask.
+    _PAYLOAD_INDEXES = {
+        "lesson_id": models.PayloadSchemaType.KEYWORD,
+        "source_type": models.PayloadSchemaType.KEYWORD,
+        "chunk_index": models.PayloadSchemaType.INTEGER,
+    }
+
     def __init__(self, url: str, api_key: str = "") -> None:
         self._client = AsyncQdrantClient(url=url, api_key=api_key or None)
+        self._ensured_indexes: set[str] = set()
 
     async def ensure_collection(self, course_id: uuid.UUID, dimensions: int) -> None:
         name = collection_name(course_id)
-        if await self._client.collection_exists(name):
+        if not await self._client.collection_exists(name):
+            await self._client.create_collection(
+                collection_name=name,
+                vectors_config=models.VectorParams(
+                    size=dimensions, distance=models.Distance.COSINE
+                ),
+            )
+        # Both branches: collections created before ticket 04 exist
+        # already and would otherwise never gain the new indexes.
+        await self.ensure_indexes(course_id)
+
+    async def ensure_indexes(self, course_id: uuid.UUID) -> None:
+        """Idempotently create missing payload indexes for one collection.
+
+        Runs at ingestion time via ensure_collection; the in-process set
+        means the fetch path pays at most one schema inspection per
+        collection per process, never one per question.
+        """
+        name = collection_name(course_id)
+        if name in self._ensured_indexes:
             return
-        await self._client.create_collection(
-            collection_name=name,
-            vectors_config=models.VectorParams(
-                size=dimensions, distance=models.Distance.COSINE
-            ),
-        )
-        await self._client.create_payload_index(
-            collection_name=name,
-            field_name="lesson_id",
-            field_schema=models.PayloadSchemaType.KEYWORD,
-        )
+        if not await self._client.collection_exists(name):
+            return
+        info = await self._client.get_collection(name)
+        existing = set((info.payload_schema or {}).keys())
+        for field, schema in self._PAYLOAD_INDEXES.items():
+            if field not in existing:
+                await self._client.create_payload_index(
+                    collection_name=name,
+                    field_name=field,
+                    field_schema=schema,
+                )
+        self._ensured_indexes.add(name)
 
     async def upsert(self, course_id: uuid.UUID, points: list[VectorPoint]) -> None:
         if not points:
@@ -128,6 +173,68 @@ class QdrantVectorStore:
             )
             for point in result.points
         ]
+
+    async def fetch_by_chunk_range(
+        self,
+        course_id: uuid.UUID,
+        lesson_id: uuid.UUID,
+        source_type: str,
+        lo: int,
+        hi: int,
+    ) -> list[VectorHit]:
+        """Ticket 04 neighbour fetch: points of one lesson+source whose
+        chunk_index lies in [lo, hi], payload only, story order.
+
+        Sorting happens client-side (few points: at most 2*radius+1 per
+        anchor) rather than relying on server-side order_by semantics.
+        """
+        name = collection_name(course_id)
+        if not await self._client.collection_exists(name):
+            return []
+        await self.ensure_indexes(course_id)
+        scroll_filter = models.Filter(
+            must=[
+                models.FieldCondition(
+                    key="lesson_id",
+                    match=models.MatchValue(value=str(lesson_id)),
+                ),
+                models.FieldCondition(
+                    key="source_type",
+                    match=models.MatchValue(value=source_type),
+                ),
+                models.FieldCondition(
+                    key="chunk_index",
+                    range=models.Range(gte=lo, lte=hi),
+                ),
+            ]
+        )
+        hits: list[VectorHit] = []
+        offset = None
+        while True:
+            points, offset = await self._client.scroll(
+                collection_name=name,
+                scroll_filter=scroll_filter,
+                limit=64,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            hits.extend(
+                VectorHit(
+                    id=str(point.id),
+                    score=0.0,
+                    payload=dict(point.payload or {}),
+                )
+                for point in points
+            )
+            if offset is None:
+                break
+        def story_key(hit: VectorHit) -> int:
+            value = hit.payload.get("chunk_index")
+            return value if isinstance(value, int) else UNINDEXED_CHUNK_LAST
+
+        hits.sort(key=story_key)
+        return hits
 
     async def close(self) -> None:
         await self._client.close()

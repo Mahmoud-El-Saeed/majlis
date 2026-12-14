@@ -48,6 +48,7 @@ Single-context repo. Use these terms exactly as defined; do not drift to synonym
 - **Chunk:** ~800 tokens / ~150 overlap (CONFIG, not constants). Metadata: lesson_id, course_id, pages range, passage/segment IDs, source_type (voice|book).
 - **Collection:** one Qdrant collection per course.
 - **Chat:** per-course UI over the RAG core. Cites lesson title + pages. 30 queries/day/student, cached, graceful “AI busy”.
+- **Chat session:** one student's own per-course conversation, persisted server-side (ticket 04 Slice 4C) and readable on any device; owned per-user regardless of role. Stored history is prompt context only, never evidence.
 - **Key vault:** provider API keys stored Fernet-encrypted in Postgres (never .env), round-robin least-recent skipping 429/5xx, Redis fast pointer, full usage log.
 - **Quality gate:** admin manually grades 20–30 eval answers before chat UI work starts.
 - **Caption track:** the corrected voice transcript aligned to the recording's timeline, so students can read what is said while listening; the teacher can edit it after generation.

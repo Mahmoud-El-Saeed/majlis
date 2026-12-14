@@ -6,6 +6,7 @@ import { InviteAcceptPage, LoginPage, ResetPage, SignupPage, VerifyPage } from '
 import { DashboardPage } from './pages/Dashboard'
 import { AccountPage } from './pages/Account'
 import { CoursePage, LessonPage } from './pages/Course'
+import { ChatPage } from './pages/Chat'
 import { ExamTakePage } from './pages/ExamTake'
 import { MyAttemptsPage } from './pages/MyAttempts'
 import { TeachDashboard } from './pages/Teach'
@@ -31,6 +32,7 @@ export default function App() {
         <Route path="/dashboard" element={<RequireAuth><DashboardPage /></RequireAuth>} />
         <Route path="/account" element={<RequireAuth><AccountPage /></RequireAuth>} />
         <Route path="/courses/:id" element={<RequireAuth><CoursePage /></RequireAuth>} />
+        <Route path="/courses/:id/chat" element={<RequireAuth><ChatPage /></RequireAuth>} />
         <Route path="/lessons/:id" element={<RequireAuth><LessonPage /></RequireAuth>} />
         <Route path="/exams/:id" element={<RequireAuth><ExamTakePage /></RequireAuth>} />
         <Route path="/exams/:id/mine" element={<RequireAuth><MyAttemptsPage /></RequireAuth>} />

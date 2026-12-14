@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -25,10 +25,16 @@ from app.core.llm.providers import (
     ProviderOp,
     UnsupportedOperation,
 )
-from app.core.vector_store import VectorPoint, VectorStore
+from app.core.vector_store import (
+    UNINDEXED_CHUNK_LAST,
+    VectorHit,
+    VectorPoint,
+    VectorStore,
+)
 from app.models.course import Course
 from app.models.knowledge import (
     BookPassage,
+    EffectiveGateStatus,
     EvalVerdict,
     ExplanationLink,
     RagEvalResult,
@@ -59,6 +65,30 @@ from app.services.llm_key_service import (
 logger = logging.getLogger(__name__)
 
 _NAMESPACE = uuid.UUID("6f1f8b2a-3c4d-4e5f-9a0b-1c2d3e4f5a6b")
+
+# Ticket 04: the answer prompt/schema generation. Bump in code (not env)
+# whenever the source prompt or the structured-answer schema changes;
+# every version string in the system is derived from it via
+# pipeline_version_for, so a bump closes course gates until re-eval.
+PROMPT_VERSION = "p1"
+
+
+def pipeline_version_for(mode: str, expand_radius: int, prompt_version: str) -> str:
+    """The one derivation for every pipeline-version string (ticket 04).
+
+    Eval arms, the serving path and the chat cache key all call this, so
+    a stored gate pass names exactly the pipeline that produced it —
+    including the expansion radius actually in effect. A hand-kept
+    constant would lie the first time config diverged from it.
+    """
+    return f"{mode}-r{expand_radius}-{prompt_version}"
+
+
+def serving_pipeline_version() -> str:
+    """The version of the pipeline serving chat right now."""
+    return pipeline_version_for(
+        "oneshot", get_settings().CHAT_EXPAND_RADIUS, PROMPT_VERSION
+    )
 
 
 class KnowledgeError(Exception):
@@ -176,6 +206,10 @@ def _voice_chunks(
                     "passage_id": None,
                     "caption_segment_ids": [str(seg.id) for seg in buffer],
                     "start_ms": buffer[0].start_ms,
+                    # Ticket 04: recoverable story order per (lesson, source).
+                    "chunk_index": len(chunks),
+                    "source_position": buffer[0].position,
+                    "window_index": 0,
                 },
             )
         )
@@ -251,6 +285,12 @@ def _book_chunks(
                         "passage_id": str(passage.id),
                         "caption_segment_ids": seg_ids,
                         "start_ms": min(starts) if starts else None,
+                        # Ticket 04: one index across passages (position
+                        # order) then windows — per-passage numbering
+                        # could not order windows of different passages.
+                        "chunk_index": len(chunks),
+                        "source_position": passage.position,
+                        "window_index": index,
                     },
                 )
             )
@@ -291,12 +331,20 @@ async def _load_lesson_sources(
             .all()
         )
         if passages:
+            # Ticket 04: segment order in book payloads is story order,
+            # not DB-return order.
             links = list(
                 (
                     await db.execute(
-                        select(ExplanationLink).where(
+                        select(ExplanationLink)
+                        .join(
+                            CaptionSegment,
+                            ExplanationLink.caption_segment_id == CaptionSegment.id,
+                        )
+                        .where(
                             ExplanationLink.passage_id.in_([p.id for p in passages])
                         )
+                        .order_by(CaptionSegment.position)
                     )
                 )
                 .scalars()
@@ -418,6 +466,10 @@ async def process_index_lesson(
         return
     locked.index_status = IndexStatus.ready
     locked.index_error = None
+    # Ticket 04: indexed content just changed under this course — bump
+    # the chat-cache epoch in the same transaction (every content
+    # mutation queues indexing, so this one point covers them all).
+    await bump_knowledge_version(db, locked.course_id)
     await db.commit()
 
 
@@ -450,11 +502,16 @@ async def delete_lesson_points(
 
 
 class _AnswerOut(BaseModel):
-    """Structured answer shape (Pydantic-validated by the integration)."""
+    """Structured answer shape (Pydantic-validated by the integration).
+
+    Ticket 04: the model cites registry refs (``S1``…``Sn``), never
+    positions or lesson ids — the server owns the registry and builds
+    every citation from it.
+    """
 
     refused: bool
     answer: str = ""
-    source_numbers: list[int] = []
+    source_refs: list[str] = []
 
 
 @dataclass
@@ -462,15 +519,72 @@ class AnswerResult:
     refused: bool
     answer: str | None
     citations: list[dict]
+    # Ticket 04 Slice 4C: set by the chat surface when the turn was
+    # persisted to a conversation; eval/writer-preview paths leave None.
+    session_id: str | None = None
 
 
-async def chat_enabled(db: AsyncSession, course_id: uuid.UUID) -> bool:
+@dataclass(frozen=True)
+class ConversationMessage:
+    """One prior turn handed to the prompt as context (ticket 04 Slice 4C).
+
+    History is context, never evidence: it is rendered in its own
+    labelled block, outside the numbered sources, and citations still
+    come only from the source registry.
+    """
+
+    role: str  # "user" | "assistant"
+    text: str
+    refused: bool = False
+
+
+async def chat_enabled(
+    db: AsyncSession,
+    course_id: uuid.UUID,
+    pipeline_version: str | None = None,
+) -> bool:
+    """Ticket 04: a pass certifies only the pipeline that produced it.
+
+    The gate must be passed *and* stamped with the serving pipeline
+    version (derived, never hand-kept). Legacy/NULL stamps and passes
+    graded under another arm or radius stay closed — fail-safe.
+    """
     gate = (
         await db.execute(
             select(RagQualityGate).where(RagQualityGate.course_id == course_id)
         )
     ).scalars().first()
-    return gate is not None and gate.status == RagGateStatus.passed
+    if gate is None or gate.status != RagGateStatus.passed:
+        return False
+    return gate.pipeline_version == (pipeline_version or serving_pipeline_version())
+
+
+def effective_gate_status(
+    gate_status: RagGateStatus, stored_version: str | None
+) -> EffectiveGateStatus:
+    """What the Admin panel should claim: a stored pass under any other
+    pipeline version is ``stale``, not ``passed`` (ticket 04)."""
+    if gate_status == RagGateStatus.passed:
+        return (
+            EffectiveGateStatus.passed
+            if stored_version == serving_pipeline_version()
+            else EffectiveGateStatus.stale
+        )
+    return EffectiveGateStatus(gate_status.value)
+
+
+async def bump_knowledge_version(db: AsyncSession, course_id: uuid.UUID) -> None:
+    """Advance a course's chat-cache epoch (ticket 04).
+
+    Atomic increment in the caller's transaction: indexing success and
+    lesson delete bump here so cached answers over changed content
+    become unreachable by key construction, with no delete sweep.
+    """
+    await db.execute(
+        update(Course)
+        .where(Course.id == course_id)
+        .values(knowledge_version=Course.knowledge_version + 1)
+    )
 
 
 async def _course_or_404(db: AsyncSession, course_id: str) -> Course:
@@ -483,9 +597,221 @@ async def _course_or_404(db: AsyncSession, course_id: str) -> Course:
 _ANSWER_INSTRUCTIONS = (
     "أنت مساعد يجيب عن أسئلة الطلاب من مصادر الدروس فقط. استخدم المصادر المرقمة "
     "أدناه حصريًا، ولا تضف معلومة من خارجها. إن لم تجب المصادر عن السؤال اجعل "
-    "refused=true واترك answer فارغًا. اذكر في source_numbers أرقام المصادر التي "
-    "استندت إليها. أجب بالعربية الفصحى المختصرة."
+    "refused=true واترك answer فارغًا. اذكر في source_refs مراجع المصادر "
+    "(مثل S1) التي استندت إليها. أجب بالعربية الفصحى المختصرة."
 )
+
+
+@dataclass(frozen=True)
+class SourceEntry:
+    """One retrievable evidence chunk in the server-side registry.
+
+    Ticket 04: refs are assigned server-side in presentation order and
+    never change once assigned within one retrieval; the model may cite
+    a ref, but only this registry can turn it into a citation.
+    """
+
+    ref: str
+    point_id: str
+    lesson_id: uuid.UUID
+    lesson_title: str
+    source_type: str
+    chunk_index: int | None
+    page_from: int | None
+    page_to: int | None
+    start_ms: int | None
+    text: str
+
+
+def _payload_uuid(payload: dict) -> uuid.UUID | None:
+    raw = payload.get("lesson_id")
+    if not raw:
+        return None
+    try:
+        return uuid.UUID(str(raw))
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+
+def _payload_int(payload: dict, key: str) -> int | None:
+    value = payload.get(key)
+    return value if isinstance(value, int) else None
+
+
+def _chunk_sort_key(payload: dict) -> int:
+    """Story-order key: indexed chunks by index, unindexed (pre-ticket-04
+    points) last within their group."""
+    value = _payload_int(payload, "chunk_index")
+    return value if value is not None else UNINDEXED_CHUNK_LAST
+
+
+async def _lesson_titles(
+    db: AsyncSession, lesson_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    if not lesson_ids:
+        return {}
+    lessons = (
+        await db.execute(select(Lesson).where(Lesson.id.in_(lesson_ids)))
+    ).scalars().all()
+    return {lesson.id: lesson.title for lesson in lessons}
+
+
+async def retrieve_evidence(
+    db: AsyncSession,
+    *,
+    course: Course,
+    question: str,
+    clients: Mapping[str, ProviderClient],
+    vectors: VectorStore,
+    expand_radius: int,
+) -> list[SourceEntry]:
+    """Embed → search → deterministic neighbour expansion → registry.
+
+    The one retrieval core shared by the serving path, the eval arms
+    and (ticket 04B) the agent graph. Expansion is Qdrant/Postgres
+    only — it never spends a provider call. Stale points (lesson gone)
+    are filtered before and after expansion, so they never reach a
+    prompt; refs are assigned last, in presentation order (anchors by
+    relevance, grouped per lesson+source in story order).
+    """
+    settings = get_settings()
+    vector = await _embed(db, clients, question, task_type="RETRIEVAL_QUERY")
+    hits = await vectors.search(
+        course.id,
+        vector,
+        limit=settings.RAG_TOP_K,
+        score_threshold=settings.RAG_MIN_SCORE,
+    )
+    if not hits:
+        return []
+
+    titles = await _lesson_titles(
+        db,
+        {
+            lid
+            for hit in hits
+            if (lid := _payload_uuid(hit.payload)) is not None
+        },
+    )
+    # Stale points of deleted lessons never reach the prompt.
+    hits = [
+        hit
+        for hit in hits
+        if (lid := _payload_uuid(hit.payload)) is not None and lid in titles
+    ]
+    if not hits:
+        return []
+
+    # Anchors first (relevance order), then nearest neighbours.
+    selected: dict[str, VectorHit] = {hit.id: hit for hit in hits}
+    if expand_radius > 0:
+        anchors: list[tuple[uuid.UUID, str, int]] = []
+        seen_anchors: set[tuple[uuid.UUID, str, int]] = set()
+        for hit in hits:
+            lid = _payload_uuid(hit.payload)
+            chunk_index = _payload_int(hit.payload, "chunk_index")
+            source_type = hit.payload.get("source_type")
+            if lid is None or chunk_index is None or not source_type:
+                continue
+            anchor = (lid, str(source_type), chunk_index)
+            if anchor not in seen_anchors:
+                seen_anchors.add(anchor)
+                anchors.append(anchor)
+        candidates: dict[str, tuple[int, int, str, VectorHit]] = {}
+        for lid, source_type, chunk_index in anchors:
+            fetched = await vectors.fetch_by_chunk_range(
+                course.id,
+                lid,
+                source_type,
+                chunk_index - expand_radius,
+                chunk_index + expand_radius,
+            )
+            for neighbour in fetched:
+                if neighbour.id in selected:
+                    continue
+                if _payload_uuid(neighbour.payload) not in titles:
+                    continue
+                n_index = _payload_int(neighbour.payload, "chunk_index")
+                if n_index is None:
+                    continue
+                distance = abs(n_index - chunk_index)
+                existing = candidates.get(neighbour.id)
+                if existing is None or distance < existing[0]:
+                    candidates[neighbour.id] = (
+                        distance,
+                        n_index,
+                        neighbour.id,
+                        neighbour,
+                    )
+        for _distance, _index, point_id, neighbour in sorted(
+            candidates.values(), key=lambda item: (item[0], item[1], item[2])
+        ):
+            selected[point_id] = neighbour
+
+    # Evidence caps (config, not constants): caps apply in selection
+    # order — anchors first, then nearest neighbours. The token budget
+    # uses the chunker's approximation (chars ≈ tokens × 4); one
+    # oversize chunk is always admitted so a tiny budget cannot empty
+    # the evidence entirely.
+    budget_chars = settings.CHAT_MAX_EVIDENCE_TOKENS * 4
+    capped: list[VectorHit] = []
+    used_chars = 0
+    for hit in selected.values():
+        if len(capped) >= settings.CHAT_MAX_EVIDENCE_CHUNKS:
+            break
+        text_len = len(str(hit.payload.get("text", "")))
+        if capped and used_chars + text_len > budget_chars:
+            continue
+        capped.append(hit)
+        used_chars += text_len
+    if not capped:
+        return []
+
+    # Presentation order: groups in first-appearance order, story order
+    # (chunk_index) inside each (lesson, source) group.
+    groups: dict[tuple[str, str], list[VectorHit]] = {}
+    for hit in capped:
+        lid = _payload_uuid(hit.payload)
+        key = (str(lid), str(hit.payload.get("source_type", SOURCE_VOICE)))
+        groups.setdefault(key, []).append(hit)
+    ordered: list[VectorHit] = []
+    for group in groups.values():
+        group.sort(key=lambda hit: _chunk_sort_key(hit.payload))
+        ordered.extend(group)
+
+    entries: list[SourceEntry] = []
+    for hit in ordered:
+        payload = hit.payload
+        lid = _payload_uuid(payload)
+        if lid is None or lid not in titles:
+            continue
+        entries.append(
+            SourceEntry(
+                ref=f"S{len(entries) + 1}",
+                point_id=hit.id,
+                lesson_id=lid,
+                lesson_title=titles[lid],
+                source_type=str(payload.get("source_type", SOURCE_VOICE)),
+                chunk_index=_payload_int(payload, "chunk_index"),
+                page_from=_payload_int(payload, "pages_from"),
+                page_to=_payload_int(payload, "pages_to"),
+                start_ms=_payload_int(payload, "start_ms"),
+                text=str(payload.get("text", "")),
+            )
+        )
+    return entries
+
+
+def _history_block(history: list[ConversationMessage]) -> str:
+    lines = ["محادثة سابقة (سياق فقط، ليست من المصادر ولا تُستشهد بها):"]
+    for message in history:
+        if message.role == "user":
+            lines.append(f"سؤال الطالب: {message.text}")
+        elif message.refused:
+            lines.append("إجابة المساعد السابقة: لم يُجب لعدم وجود مصدر في الدروس.")
+        else:
+            lines.append(f"إجابة المساعد السابقة: {message.text}")
+    return "\n".join(lines)
 
 
 async def answer_course_question(
@@ -496,55 +822,47 @@ async def answer_course_question(
     clients: Mapping[str, ProviderClient],
     vectors: VectorStore,
     enforce_gate: bool = True,
+    expand_radius: int | None = None,
+    history: list[ConversationMessage] | None = None,
 ) -> AnswerResult:
-    """Embed → retrieve → structured generation → server-built citations."""
+    """Embed → retrieve → structured generation → server-built citations.
+
+    ``history`` (ticket 04 Slice 4C) is bounded prior conversation the
+    chat surface loaded from Postgres; it reaches the prompt as context
+    only — never as citable evidence.
+    """
     settings = get_settings()
     course = await _course_or_404(db, course_id)
     if enforce_gate and not await chat_enabled(db, course.id):
         raise KnowledgeGateClosed("AI chat is not available yet.")
 
-    vector = await _embed(db, clients, question, task_type="RETRIEVAL_QUERY")
-    hits = await vectors.search(
-        course.id,
-        vector,
-        limit=settings.RAG_TOP_K,
-        score_threshold=settings.RAG_MIN_SCORE,
+    entries = await retrieve_evidence(
+        db,
+        course=course,
+        question=question,
+        clients=clients,
+        vectors=vectors,
+        expand_radius=(
+            settings.CHAT_EXPAND_RADIUS if expand_radius is None else expand_radius
+        ),
     )
-    if not hits:
-        return AnswerResult(refused=True, answer=None, citations=[])
-
-    lesson_ids = {uuid.UUID(h.payload["lesson_id"]) for h in hits if h.payload.get("lesson_id")}
-    lessons = list(
-        (
-            await db.execute(select(Lesson).where(Lesson.id.in_(lesson_ids)))
-        )
-        .scalars()
-        .all()
-    ) if lesson_ids else []
-    titles = {lesson.id: lesson.title for lesson in lessons}
-    # Stale points of deleted lessons never reach the prompt.
-    hits = [
-        hit
-        for hit in hits
-        if hit.payload.get("lesson_id")
-        and uuid.UUID(hit.payload["lesson_id"]) in titles
-    ]
-    if not hits:
+    if not entries:
         return AnswerResult(refused=True, answer=None, citations=[])
 
     source_blocks: list[str] = []
-    for number, hit in enumerate(hits, start=1):
-        payload = hit.payload
-        title = titles.get(uuid.UUID(payload["lesson_id"]), "")
-        pages = payload.get("pages_from")
-        pages_label = f"صفحات {pages}" if pages else "بدون رقم صفحة"
-        source_type = payload.get("source_type")
-        source_text = payload.get("text", "")
+    for entry in entries:
+        pages_label = (
+            f"صفحات {entry.page_from}" if entry.page_from else "بدون رقم صفحة"
+        )
         source_blocks.append(
-            f"[{number}] درس «{title}» ({source_type}, {pages_label}):\n{source_text}"
+            f"[{entry.ref}] درس «{entry.lesson_title}» "
+            f"({entry.source_type}, {pages_label}):\n{entry.text}"
         )
     joined = "\n\n".join(source_blocks)
-    prompt = f"{_ANSWER_INSTRUCTIONS}\n\n{joined}\n\nالسؤال: {question}"
+    prompt = f"{_ANSWER_INSTRUCTIONS}\n\n{joined}\n\n"
+    if history:
+        prompt += f"{_history_block(history)}\n\n"
+    prompt += f"السؤال: {question}"
 
     provider = LlmProvider(settings.RAG_ANSWER_PROVIDER)
     model_name = model_for(provider, "strong")
@@ -567,29 +885,36 @@ async def answer_course_question(
     if not isinstance(structured, _AnswerOut) or structured.refused:
         return AnswerResult(refused=True, answer=None, citations=[])
 
+    # Citations come from the registry only: refs the model invented
+    # are dropped, and every surviving citation is server-built.
+    registry = {entry.ref: entry for entry in entries}
     citations: list[dict] = []
-    seen_lessons: set[tuple[str, object]] = set()
-    for number in structured.source_numbers:
-        if number < 1 or number > len(hits):
+    seen: set[tuple[str, int | None, int | None, int | None]] = set()
+    for ref in structured.source_refs:
+        entry = registry.get(ref)
+        if entry is None:
             continue
-        payload = hits[number - 1].payload
-        lid = str(payload.get("lesson_id", ""))
-        key = (lid, payload.get("start_ms"))
-        if key in seen_lessons:
+        key = (
+            str(entry.lesson_id),
+            entry.page_from,
+            entry.page_to,
+            entry.start_ms,
+        )
+        if key in seen:
             continue
-        seen_lessons.add(key)
-        start_ms = payload.get("start_ms")
-        link = f"/lessons/{lid}"
-        if isinstance(start_ms, int):
-            link += f"?t={start_ms // 1000}"
+        seen.add(key)
+        link = f"/lessons/{entry.lesson_id}"
+        if entry.start_ms is not None:
+            link += f"?t={entry.start_ms // 1000}"
         citations.append(
             {
-                "lesson_id": lid,
-                "lesson_title": titles.get(uuid.UUID(lid), "") if lid else "",
-                "page_from": payload.get("pages_from"),
-                "page_to": payload.get("pages_to"),
-                "source_type": str(payload.get("source_type", SOURCE_VOICE)),
-                "start_ms": start_ms,
+                "lesson_id": str(entry.lesson_id),
+                "lesson_title": entry.lesson_title,
+                "page_from": entry.page_from,
+                "page_to": entry.page_to,
+                "source_type": entry.source_type,
+                "chunk_index": entry.chunk_index,
+                "start_ms": entry.start_ms,
                 "link": link,
             }
         )
@@ -630,9 +955,17 @@ async def record_eval_run(
     admin: User,
     results: list[AnswerResult],
     questions: list[str],
+    pipeline_version: str | None = None,
 ) -> RagEvalRun:
     course = await _course_or_404(db, course_id)
-    run = RagEvalRun(course_id=course.id, created_by=admin.id)
+    # Ticket 04: stamp the run with the pipeline that produced it
+    # (derived by the caller — eval CLI arm or serving settings).
+    # Grading copies it onto the gate; chat opens only on a match.
+    run = RagEvalRun(
+        course_id=course.id,
+        created_by=admin.id,
+        pipeline_version=pipeline_version or serving_pipeline_version(),
+    )
     db.add(run)
     await db.flush()
     for position, (question, result) in enumerate(zip(questions, results, strict=True)):
@@ -666,8 +999,14 @@ async def run_eval_questions(
     questions: list[str],
     clients: Mapping[str, ProviderClient],
     vectors: VectorStore,
+    expand_radius: int | None = None,
 ) -> list[AnswerResult]:
-    """The CLI path: answers every question with the gate bypassed."""
+    """The CLI path: answers every question with the gate bypassed.
+
+    ``expand_radius`` selects the eval arm explicitly (0 = arm A,
+    serving config = arm B); it is a parameter, never a settings
+    mutation, so arms stay reproducible on one deployment.
+    """
     results: list[AnswerResult] = []
     for question in questions:
         results.append(
@@ -678,6 +1017,7 @@ async def run_eval_questions(
                 clients=clients,
                 vectors=vectors,
                 enforce_gate=False,
+                expand_radius=expand_radius,
             )
         )
     return results
@@ -685,7 +1025,7 @@ async def run_eval_questions(
 
 async def latest_eval_run(
     db: AsyncSession, course_id: str
-) -> tuple[RagEvalRun | None, list[RagEvalResult], RagGateStatus]:
+) -> tuple[RagEvalRun | None, list[RagEvalResult], RagQualityGate | None]:
     course = await _course_or_404(db, course_id)
     run = (
         await db.execute(
@@ -713,8 +1053,7 @@ async def latest_eval_run(
             select(RagQualityGate).where(RagQualityGate.course_id == course.id)
         )
     ).scalars().first()
-    status = gate.status if gate is not None else RagGateStatus.pending
-    return run, results, status
+    return run, results, gate
 
 
 async def submit_eval_grades(
@@ -768,6 +1107,9 @@ async def submit_eval_grades(
     if gate is None:
         gate = RagQualityGate(course_id=course.id, status=RagGateStatus.pending)
         db.add(gate)
+    # Ticket 04: the gate certifies the run's pipeline, whatever the
+    # verdict — a pass stamped with another arm/version stays closed.
+    gate.pipeline_version = run.pipeline_version
     graded = [r for r in results if r.verdict != EvalVerdict.pending]
     if results and len(graded) == len(results):
         passed = sum(1 for r in results if r.verdict == EvalVerdict.passed)
