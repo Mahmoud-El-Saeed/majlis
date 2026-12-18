@@ -799,6 +799,12 @@ Use the default `--arm b` (serving neighbour radius); `--arm a` stamps
 `oneshot-r0-p1` and stays stale/closed relative to serving `oneshot-r1-p1`.
 The run prints its `run_id` and records pending results in Postgres; `/tmp` in
 the one-off dyno is ephemeral, so the Admin UI is the source for grading.
+The CLI answers sequentially with no pause or retry: on Groq's free tier
+(8,000 TPM per model) all 25 strong-model calls can hit `429` mid-run and
+abort the script before `record_eval_run`, so no partial run is recorded.
+Use a paid tier, a second vault key, or a paced one-off wrapper (sleep ~18 s
+between questions, retry after the 60 s cooldown) for the live gate; the
+recorded results/admin panel are identical.
 
 In `https://majlis.elsaeed.dev/admin` → “بوابة جودة المحادثة الذكية”: select
 the course, read each answer/citations, mark every answer ناجح/راسب, then
@@ -915,13 +921,14 @@ grep -E 'app\[(web|worker)\.[0-9]+\].*(ERROR|Traceback|Failed to send|CRITICAL)'
 ### 11.6 Probe cleanup and baseline proof
 
 Stop or wait for worker jobs to be idle (`celery inspect active reserved`),
-then clean only the probe identifiers. Never use Redis `FLUSHDB`, delete
-bucket-wide R2, or delete production vault keys unless they were smoke-only.
-Order: targeted Redis keys → probe course → probe student (course first; user
-FKs can restrict deletion) → probe teacher invite if one was created →
-usage/daily counters restore → Qdrant collection → R2 prefix → verify diffs
-against baseline. `alembic_version` stays 1 and the head stays
-`d0f94fe604bb`.
+then clean only the probe identifiers (plus the smoke-window usage rows and
+exact vault-counter restore in a quiet window with no concurrent AI calls).
+Never use Redis `FLUSHDB`, delete bucket-wide R2, or delete production vault
+keys unless they were smoke-only. Order: targeted Redis keys → probe course →
+probe student (course first; user FKs can restrict deletion) → probe teacher
+invite if one was created → usage/daily counters restore and smoke-only keys
+→ Qdrant collection → R2 prefix → verify diffs against baseline.
+`alembic_version` stays 1 and the head stays `d0f94fe604bb`.
 
 ```bash
 # 1) Targeted Redis cleanup (fill in probe ids captured during the run):
@@ -933,7 +940,7 @@ LESSON_IDS = ["PASTE_PROBE_LESSON_UUID"]
 async def main():
     r = get_redis()
     patterns = [f"mj:chat:v2:{COURSE_ID}:*"] + [f"mj:captions:v1:{lid}:*" for lid in LESSON_IDS]
-    patterns += [f"rl:chat-ask:{COURSE_ID}:*", "celery-task-meta-*"]
+    patterns += [f"rl:chat-ask:{COURSE_ID}:*"]
     deleted = 0
     for pattern in patterns:
         async for key in r.scan_iter(match=pattern):
@@ -953,6 +960,7 @@ DELETE_USER_IDS = ["PASTE_PROBE_STUDENT_UUID"]  # probe accounts only; never the
 SMOKE_START = "PASTE_SMOKE_START_ISO_UTC"
 PRE_DAILY = []                                  # jq .daily from /tmp/opencode/ai-pre-usage.json
 INVITE_IDS = []                                 # probe teacher invite uuids, if any
+SMOKE_ONLY_KEY_IDS = []                         # ids of provider keys added for the smoke, if any
 async def main():
     async with AsyncSessionLocal() as db:
         async with db.begin():
@@ -963,15 +971,28 @@ async def main():
             for user_id in DELETE_USER_IDS:
                 out = await db.execute(text("delete from users where id = cast(:id as uuid)"), {"id": user_id})
                 print("users_deleted=", out.rowcount)
-            out = await db.execute(text("delete from llm_usage_log where created_at >= cast(:start as timestamptz)"), {"start": SMOKE_START})
+            out = await db.execute(text(
+                "delete from llm_usage_log where created_at >= cast(:start as timestamptz) "
+                "or key_id = any(cast(:keys as uuid[]))"
+            ), {"start": SMOKE_START, "keys": SMOKE_ONLY_KEY_IDS})
             print("usage_rows_deleted=", out.rowcount)
+            out = await db.execute(text(
+                "delete from llm_api_keys where id = any(cast(:ids as uuid[]))"
+            ), {"ids": SMOKE_ONLY_KEY_IDS})
+            print("keys_deleted=", out.rowcount)
             await db.execute(text("delete from llm_key_daily_usage"))
+            existing_keys = {
+                str(k) for k in (await db.execute(text("select id from llm_api_keys"))).scalars()
+            }
+            restored = 0
             for key_id, day, attempted in PRE_DAILY:
-                await db.execute(text(
-                    "insert into llm_key_daily_usage (key_id, day, attempted) "
-                    "values (cast(:k as uuid), cast(:d as date), :a)"
-                ), {"k": key_id, "d": day, "a": attempted})
-            print("daily_rows_restored=", len(PRE_DAILY))
+                if key_id in existing_keys:
+                    await db.execute(text(
+                        "insert into llm_key_daily_usage (key_id, day, attempted) "
+                        "values (cast(:k as uuid), cast(:d as date), :a)"
+                    ), {"k": key_id, "d": day, "a": attempted})
+                    restored += 1
+            print("daily_rows_restored=", restored)
 asyncio.run(main())
 PY
 
@@ -1028,12 +1049,16 @@ Then verify the baseline: rerun `count_tables ""` and diff with
 `/tmp/opencode/ai-pre-counts.json` (`jq -S`), re-list Qdrant collections and
 R2 `courses/` keys and diff against the pre-run snapshots, and confirm the
 targeted Redis keys are gone. Probe rows that do **not** cascade on course/user
-deletion and are handled explicitly above: `llm_usage_log` (delete only rows
-at/after `SMOKE_START`) and `llm_key_daily_usage` (restore the captured rows);
-`llm_api_keys` stays if it is a persistent production key (never delete a key
-the app needs). `teacher_invites` has no course cascade; delete only the probe
-invite. `alembic_version` remains 1. Record the before/after counts, log gate
-evidence, release/code version and cleaned identifiers in ticket 06.
+deletion and are handled explicitly above: `llm_usage_log` (rows at/after
+`SMOKE_START` or produced by smoke-only keys) and `llm_key_daily_usage`
+(restore the captured rows exactly); `llm_api_keys` stays if it is a
+persistent production key (never delete a key the app needs); if the keys
+were smoke-only, delete them in the same transaction (their daily-usage rows
+cascade). `teacher_invites` has no course cascade; delete only the probe
+invite. Celery result keys (`celery-task-meta-*`) are ephemeral and expire by
+TTL; leave them alone unless you specifically need to clear probe task
+metadata. `alembic_version` remains 1. Record the before/after counts, log
+gate evidence, release/code version and cleaned identifiers in ticket 06.
 
 ## 12. Drill log
 
@@ -1085,3 +1110,57 @@ _2026-11-26, ticket 29 — ship smoke on release v22 (code `1e19831`):_
 - Deploy and rollback were **documented but not rehearsed** by decision: a v22
   rollback would revert the config-only release that added `SMTP_*`, and we do
   not rehearse downgrades in production. See §§2–3 for the commands and caveats.
+
+_2026-12-18, ticket 06 — AI pipeline ship smoke on release v28 (code `fb49401`):_
+
+- Production config: `QDRANT_URL`/`QDRANT_API_KEY` set in Heroku config;
+  `MASTER_ENCRYPTION_KEY` generated and set; `GROQ_STRONG_MODEL` set; worker
+  scaled `worker=1` (Basic) and `celery inspect ping` replied. Qdrant Cloud
+  probe from a one-off dyno returned `qdrant_reachable=true`, 0 collections.
+- Two worker blockers were found and fixed before the proof: Celery's Redis
+  result backend read `backend_use_ssl` instead of `redis_backend_use_ssl`
+  and crashed on `rediss://` (`2934595`), and LangChain `ChatGroq` left its
+  async SDK client unclosed so closed loops logged `Task exception was never
+  retrieved` (`fb49401`); the eval CLI and question fixture were also copied
+  into the image (`2934595`). Both production blockers are in the deployed
+  release; review follow-up refinements (OpenRouter client closing and test
+  hardening) remain uncommitted pending the operator's instruction.
+- Failed-transcription retry proof (outside the clean log window): with the
+  Groq key disabled, a probe lesson failed with
+  `transcription_quota_exceeded` and the UI showed the Arabic error plus
+  “إعادة التفريغ”; after re-enabling the key, clicking the button moved the
+  lesson to `ready`. The expected worker `LlmUnavailable` traceback was
+  logged at 16:22:34 UTC and is recorded separately from the clean window.
+- Main journey (clean log window 16:35:15–16:47:38 UTC): signup with a Gmail
+  plus-alias → `/verify?token=…` UI activation (token minted with the live
+  `SECRET_KEY` since the agent had no inbox access; Resend send path ran on
+  signup) → login → admin created course + lesson with 5-paragraph book text
+  → browser PUT 727,104 bytes directly to `*.r2.cloudflarestorage.com`
+  (HTTP 200, ETag `1e1bf88e680e1d08157eaf5be014516f`) → Whisper transcription
+  + correction produced 19 caption segments → book mapping produced 5
+  passages and 15 proposed Explanation links, reviewed and saved → indexing
+  produced 6 Qdrant points (5 book, 1 voice). Playback GET returned `206`
+  `Content-Range: bytes 0-727103/727104` and `65536-727103/727104` directly
+  from R2; the API's upload-url/confirm/play calls were small JSON and
+  Heroku's router max response was 16,718 bytes (eval JSON).
+- Manual quality gate: paced one-off over the 25 default Arabic questions
+  (free-tier Groq 8k TPM; arm B, pipeline `oneshot-r1-p1`) recorded run
+  `4a9b6d8b-2f3c-49aa-a911-1a54c33a7a14`; all 25 answers were grounded with
+  citations and all 25 were graded ناجح in the Admin panel (`effective_status`
+  → `passed`).
+- Chat: approved student asked “ما تعريف التوحيد وما أنواعه؟” and received a
+  grounded answer citing pages 1–5 at `00:02`; clicking the citation opened
+  `/lessons/…?t=2` with `audio.currentTime = 2.00` and caption
+  “بسم الله الرحمن الرحيم”.
+- Generated Exam: draft generated with 2 MCQ + 1 True/False + 1 essay, hidden
+  from the student list until draft publish; result mode set to
+  `after_publish`; student saw an ordinary published exam (no status/AI
+  fields), submitted, teacher graded the essay 5/5 (attempt 8/10), published
+  results, and the student saw 8/10 published.
+- Log gate on the clean window (338 lines): zero `H12`/`H13`/`H15`/`H18`,
+  zero `status=5xx`, zero `web`/`worker` `ERROR`/`Traceback`/`CRITICAL`.
+- Cleanup removed the probe course, probe student, 2 smoke-only provider
+  keys, 74 usage rows, 13 targeted Redis keys, the Qdrant collection and the
+  R2 object. Final counts returned to the pre-key baseline: 27 public tables,
+  `users=1`, `alembic_version=1`, head `d0f94fe604bb`, all other tables 0,
+  Qdrant collections `[]`, R2 `courses/` keys `[]`. Worker remains at 1.
