@@ -34,6 +34,10 @@ Thumbs.db
 # Local agent tooling (never commit local skills/plugins)
 .agents/
 .opencode/
+.hallmark/
+
+# Throwaway design-review previews (approved output is implemented in frontend/)
+redesign-preview/
 
 # playwright test artifacts
 .playwright-mcp/
