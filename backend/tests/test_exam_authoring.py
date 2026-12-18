@@ -64,6 +64,7 @@ async def test_teacher_can_create_general_exam_with_knobs(client):
     assert body["duration_minutes"] == 30
     assert body["pass_score"] == 60
     assert body["show_result"] == "immediate"
+    assert body["status"] == "draft"
 
 
 async def test_exam_with_same_course_lesson_ok_cross_course_rejected(client):

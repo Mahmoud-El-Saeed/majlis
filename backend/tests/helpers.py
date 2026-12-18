@@ -232,13 +232,31 @@ def exam_payload(**over: Any) -> dict[str, Any]:
 
 
 async def make_exam(
-    client: AsyncClient, teacher_h: dict[str, str], course_id: str, **over: Any
+    client: AsyncClient,
+    teacher_h: dict[str, str],
+    course_id: str,
+    *,
+    publish: bool = True,
+    **over: Any,
 ) -> dict[str, Any]:
+    """Create a manual exam; publish by default for taking/grading tests.
+
+    New manual exams start as drafts. Authoring tests that need the draft pass
+    ``publish=False`` (or use the endpoint directly).
+    """
     r = await client.post(
         f"/api/v1/courses/{course_id}/exams", json=exam_payload(**over), headers=teacher_h
     )
     assert r.status_code == 201, r.text
-    return r.json()
+    exam = r.json()
+    assert exam["status"] == "draft"
+    if not publish:
+        return exam
+    pub = await client.post(
+        f"/api/v1/exams/{exam['id']}/draft/publish", headers=teacher_h
+    )
+    assert pub.status_code == 200, pub.text
+    return pub.json()
 
 
 async def add_mcq(

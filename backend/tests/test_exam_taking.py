@@ -76,7 +76,13 @@ async def _make_exam(client, teacher_h, course_id, **over):
         f"/api/v1/courses/{course_id}/exams", json=_exam_payload(**over), headers=teacher_h
     )
     assert r.status_code == 201, r.text
-    return r.json()
+    exam = r.json()
+    assert exam["status"] == "draft"
+    pub = await client.post(
+        f"/api/v1/exams/{exam['id']}/draft/publish", headers=teacher_h
+    )
+    assert pub.status_code == 200, pub.text
+    return pub.json()
 
 
 async def _add_mcq(client, teacher_h, exam_id, correct=2, max_score=4):

@@ -2,10 +2,12 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, status
 
-from app.api.dependencies import CurrentUserDep, DbDep
+from app.api.dependencies import CurrentUserDep, DbDep, KnowledgeQueueDep
 from app.schemas.exams import (
     ExamCreateIn,
     ExamDetailOut,
+    ExamGenerationIn,
+    ExamGenerationOut,
     ExamOut,
     ExamUpdateIn,
     QuestionCreateIn,
@@ -14,20 +16,34 @@ from app.schemas.exams import (
     StudentExamDetailOut,
     StudentExamOut,
     to_exam_detail_out,
+    to_exam_generation_out,
     to_exam_out,
     to_question_out,
     to_student_exam_detail_out,
     to_student_exam_out,
 )
-from app.services import exam_service
+from app.services import exam_generation, exam_service
 from app.services.course_service import CourseForbidden, CourseNotFound
-from app.services.exam_service import ExamError, ExamForbidden, ExamNotFound, QuestionNotFound
+from app.services.exam_generation import (
+    ExamGenerationError,
+    ExamGenerationNotFound,
+    ExamGenerationUnavailable,
+)
+from app.services.exam_service import (
+    ExamConflict,
+    ExamError,
+    ExamForbidden,
+    ExamNotFound,
+    QuestionNotFound,
+)
 
 router = APIRouter(tags=["exams"])
 
-_NOT_FOUND = (ExamNotFound, QuestionNotFound, CourseNotFound)
+_NOT_FOUND = (ExamNotFound, QuestionNotFound, CourseNotFound, ExamGenerationNotFound)
 _FORBIDDEN = (ExamForbidden, CourseForbidden)
-_EXAM_ERRORS = _NOT_FOUND + _FORBIDDEN + (ExamError,)
+_EXAM_ERRORS = _NOT_FOUND + _FORBIDDEN + (ExamError, ExamGenerationError)
+_CONFLICT = (ExamConflict,)
+_UNAVAILABLE = (ExamGenerationUnavailable,)
 
 
 def _error_status(e: Exception) -> int:
@@ -35,6 +51,10 @@ def _error_status(e: Exception) -> int:
         return 404
     if isinstance(e, _FORBIDDEN):
         return 403
+    if isinstance(e, _CONFLICT):
+        return 409
+    if isinstance(e, _UNAVAILABLE):
+        return 503
     return 400
 
 
@@ -115,6 +135,57 @@ async def get_student_exam(
         last_score=progress.last_score,
         now=now,
     )
+
+
+@router.post(
+    "/courses/{course_id}/exams/generate",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=ExamGenerationOut,
+)
+async def generate_exam(
+    db: DbDep,
+    actor: CurrentUserDep,
+    queue: KnowledgeQueueDep,
+    course_id: str,
+    data: ExamGenerationIn,
+) -> ExamGenerationOut:
+    try:
+        generation = await exam_generation.start_exam_generation(
+            db, actor, course_id, data, queue
+        )
+    except _EXAM_ERRORS as e:
+        raise HTTPException(status_code=_error_status(e), detail=e.message) from None
+    return to_exam_generation_out(generation)
+
+
+@router.get(
+    "/courses/{course_id}/exams/generations/{generation_id}",
+    response_model=ExamGenerationOut,
+)
+async def get_exam_generation(
+    db: DbDep,
+    actor: CurrentUserDep,
+    course_id: str,
+    generation_id: str,
+) -> ExamGenerationOut:
+    try:
+        generation = await exam_generation.get_exam_generation(
+            db, actor, course_id, generation_id
+        )
+    except _EXAM_ERRORS as e:
+        raise HTTPException(status_code=_error_status(e), detail=e.message) from None
+    return to_exam_generation_out(generation)
+
+
+@router.post("/exams/{exam_id}/draft/publish", response_model=ExamOut)
+async def publish_exam_draft(
+    db: DbDep, actor: CurrentUserDep, exam_id: str
+) -> ExamOut:
+    try:
+        exam = await exam_service.publish_exam_draft(db, actor, exam_id)
+    except _EXAM_ERRORS as e:
+        raise HTTPException(status_code=_error_status(e), detail=e.message) from None
+    return to_exam_out(exam)
 
 
 @router.put("/exams/{exam_id}", response_model=ExamOut)

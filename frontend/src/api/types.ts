@@ -12,7 +12,15 @@ export type TranscriptionErrorCode =
   | 'transcription_quota_exceeded'
   | 'audio_chunk_too_large'
 export type ShowResultMode = 'immediate' | 'after_publish'
+export type ExamStatus = 'draft' | 'published'
 export type QuestionType = 'mcq' | 'tf' | 'essay'
+export type ExamGenerationScope = 'lesson' | 'lessons' | 'course'
+export type ExamDifficulty = 'easy' | 'medium' | 'hard'
+export type ExamGenerationStatus = 'processing' | 'ready' | 'failed'
+export type ExamGenerationErrorCode =
+  | 'generation_failed'
+  | 'generation_quota_exceeded'
+  | 'generation_no_content'
 export type WindowStatus = 'open' | 'upcoming' | 'closed'
 // Ticket 20: the attempt lifecycle is a closed vocabulary, not free text.
 export type AttemptStatus = 'in_progress' | 'submitted'
@@ -235,10 +243,12 @@ export type ExamOut = {
   close_at?: string | null
   pass_score: number
   show_result: ShowResultMode
+  status: ExamStatus
 }
 
-// Student-safe: never carries correct_index / correct_answer.
-export type StudentExamOut = ExamOut & {
+// Student-safe: never carries correct_index / correct_answer, and never the
+// writer-only draft status / any AI-generation marker.
+export type StudentExamOut = Omit<ExamOut, 'status'> & {
   attempts_used: number
   attempts_left: number
   window_status: WindowStatus
@@ -267,6 +277,32 @@ export type QuestionOut = {
 }
 
 export type ExamDetailOut = ExamOut & { questions: QuestionOut[] }
+
+export type ExamQuestionSpecIn = {
+  type: QuestionType
+  count: number
+  score: number
+}
+
+export type ExamGenerationIn = {
+  title?: string | null
+  scope: ExamGenerationScope
+  lesson_ids: string[]
+  specs: ExamQuestionSpecIn[]
+  difficulty: ExamDifficulty
+  example_questions?: string | null
+  language?: string
+}
+
+export type ExamGenerationOut = {
+  id: string
+  course_id: string
+  status: ExamGenerationStatus
+  error?: ExamGenerationErrorCode | null
+  exam_id?: string | null
+  created_at: string
+  completed_at?: string | null
+}
 
 export type AttemptAnswerOut = {
   question_id: string

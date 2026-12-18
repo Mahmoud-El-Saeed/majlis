@@ -8,6 +8,8 @@ from app.schemas.common import enum_str
 
 ShowResultIn = Literal["immediate", "after_publish"]
 QuestionTypeIn = Literal["mcq", "tf", "essay"]
+ExamScopeIn = Literal["lesson", "lessons", "course"]
+DifficultyIn = Literal["easy", "medium", "hard"]
 
 
 class ExamCreateIn(BaseModel):
@@ -89,7 +91,13 @@ class QuestionOut(BaseModel):
     created_at: datetime
 
 
-class ExamOut(BaseModel):
+class ExamBaseOut(BaseModel):
+    """Fields shared by writer and student exam projections.
+
+    Deliberately excludes ``status`` so students see an ordinary Exam without
+    any authoring/draft marker (ticket 05 no-AI-label guarantee).
+    """
+
     model_config = ConfigDict(from_attributes=True)
 
     id: str
@@ -107,11 +115,43 @@ class ExamOut(BaseModel):
     created_at: datetime
 
 
+class ExamOut(ExamBaseOut):
+    status: str
+
+
 class ExamDetailOut(ExamOut):
     questions: list[QuestionOut] = []
 
 
-class StudentExamOut(ExamOut):
+class QuestionSpecIn(BaseModel):
+    type: QuestionTypeIn
+    count: int = Field(default=1, ge=0)
+    score: int = Field(default=1, gt=0)
+
+
+class ExamGenerationIn(BaseModel):
+    """Teacher's configuration for one generation job (ticket 05)."""
+
+    title: str | None = Field(default=None, max_length=200)
+    scope: ExamScopeIn
+    lesson_ids: list[UUID] = Field(default_factory=list)
+    specs: list[QuestionSpecIn] = Field(min_length=1)
+    difficulty: DifficultyIn = "medium"
+    example_questions: str | None = Field(default=None, max_length=4000)
+    language: str = Field(default="ar", min_length=2, max_length=16)
+
+
+class ExamGenerationOut(BaseModel):
+    id: str
+    course_id: str
+    status: str
+    error: str | None = None
+    exam_id: str | None = None
+    created_at: datetime
+    completed_at: datetime | None = None
+
+
+class StudentExamOut(ExamBaseOut):
     """Student-safe projection: exam config plus personal progress.
 
     Never carries questions or correct_* keys (no-leak guarantee).
@@ -137,21 +177,37 @@ class StudentExamDetailOut(StudentExamOut):
     questions_count: int
 
 
+def _base_exam_fields(exam) -> dict:  # type: ignore[no-untyped-def]
+    return {
+        "id": str(exam.id),
+        "course_id": str(exam.course_id),
+        "lesson_id": str(exam.lesson_id) if exam.lesson_id else None,
+        "title": exam.title,
+        "description": exam.description,
+        "attempts_limit": exam.attempts_limit,
+        "duration_minutes": exam.duration_minutes,
+        "open_at": exam.open_at,
+        "close_at": exam.close_at,
+        "pass_score": exam.pass_score,
+        "show_result": enum_str(exam.show_result),
+        "created_by": str(exam.created_by) if exam.created_by else None,
+        "created_at": exam.created_at,
+    }
+
+
 def to_exam_out(exam) -> ExamOut:  # type: ignore[no-untyped-def]
-    return ExamOut(
-        id=str(exam.id),
-        course_id=str(exam.course_id),
-        lesson_id=str(exam.lesson_id) if exam.lesson_id else None,
-        title=exam.title,
-        description=exam.description,
-        attempts_limit=exam.attempts_limit,
-        duration_minutes=exam.duration_minutes,
-        open_at=exam.open_at,
-        close_at=exam.close_at,
-        pass_score=exam.pass_score,
-        show_result=enum_str(exam.show_result),
-        created_by=str(exam.created_by) if exam.created_by else None,
-        created_at=exam.created_at,
+    return ExamOut(**_base_exam_fields(exam), status=enum_str(exam.status))
+
+
+def to_exam_generation_out(generation) -> ExamGenerationOut:  # type: ignore[no-untyped-def]
+    return ExamGenerationOut(
+        id=str(generation.id),
+        course_id=str(generation.course_id),
+        status=enum_str(generation.status),
+        error=enum_str(generation.error) if generation.error is not None else None,
+        exam_id=str(generation.exam_id) if generation.exam_id else None,
+        created_at=generation.created_at,
+        completed_at=generation.completed_at,
     )
 
 
@@ -203,10 +259,9 @@ def _window_status(open_at, close_at, now) -> Literal["open", "upcoming", "close
 def to_student_exam_out(  # type: ignore[no-untyped-def]
     exam, *, attempts_used: int, has_in_progress: bool, last_score: int | None, now
 ) -> StudentExamOut:
-    base = to_exam_out(exam)
     left = max(exam.attempts_limit - attempts_used, 0)
     return StudentExamOut(
-        **base.model_dump(),
+        **_base_exam_fields(exam),
         attempts_used=attempts_used,
         last_score=last_score,
         attempts_left=left,

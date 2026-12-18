@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
 import { api } from '../api/http'
@@ -47,13 +47,17 @@ import {
   type QuestionDraft,
 } from '../features/exams/helpers'
 import { useToast } from '../components/Toast'
+import { GenerateExamForm } from '../components/GenerateExamForm'
 import { WindowBadge } from '../components/Badges'
 import { windowStatusFromDates } from '../features/exams/helpers'
 import { btnPrimary, fieldCls, fieldStyle } from './Auth'
 
 export function ExamAuthorPage() {
   const { id: courseId = '' } = useParams()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const [showNew, setShowNew] = useState(false)
+  const [showGenerate, setShowGenerate] = useState(searchParams.get('generate') === '1')
 
   const exams = useQuery({
     queryKey: ['exams-manage', courseId],
@@ -72,7 +76,16 @@ export function ExamAuthorPage() {
       <Link to={`/teach/courses/${courseId}`} className="underline text-sm">
         إدارة الدروس
       </Link>
-      <h1 className="font-heading mt-1 text-2xl font-bold">تأليف الاختبارات</h1>
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+        <h1 className="font-heading text-2xl font-bold">تأليف الاختبارات</h1>
+        <button
+          type="button"
+          onClick={() => setShowGenerate(true)}
+          className={btnPrimary}
+        >
+          {str.examGenerate}
+        </button>
+      </div>
       {(exams.data?.length ?? 0) > 0 && (
         <div className="mt-3">
           <SearchBox value={query} onChange={setQuery} placeholder={str.searchExamsPlaceholder} />
@@ -100,6 +113,14 @@ export function ExamAuthorPage() {
               <div className="flex items-center gap-2">
                 <NumberBadge n={n} />
                 <h2 dir="auto" className="font-heading font-bold">{ex.title}</h2>
+                {ex.status === 'draft' && (
+                  <span
+                    className="rounded-full border px-2 py-0.5 text-xs"
+                    style={{ borderColor: 'var(--gold)' }}
+                  >
+                    {str.examDraft}
+                  </span>
+                )}
               </div>
               <WindowBadge status={windowStatusFromDates(ex.open_at, ex.close_at)} />
             </div>
@@ -125,14 +146,38 @@ export function ExamAuthorPage() {
       <Fab label="اختبار جديد" expanded onClick={() => setShowNew(true)} />
       {showNew && (
         <Modal title="اختبار جديد" onClose={() => setShowNew(false)}>
-          <NewExamForm courseId={courseId} onDone={() => setShowNew(false)} />
+          <NewExamForm
+            courseId={courseId}
+            onDone={(exam) => {
+              setShowNew(false)
+              navigate(`/teach/exams/${exam.id}`)
+            }}
+          />
+        </Modal>
+      )}
+      {showGenerate && (
+        <Modal title={str.examGenerateTitle} onClose={() => setShowGenerate(false)}>
+          <GenerateExamForm
+            courseId={courseId}
+            onClose={() => setShowGenerate(false)}
+            onReady={(examId) => {
+              setShowGenerate(false)
+              navigate(`/teach/exams/${examId}`)
+            }}
+          />
         </Modal>
       )}
     </main>
   )
 }
 
-function NewExamForm({ courseId, onDone }: { courseId: string; onDone: () => void }) {
+function NewExamForm({
+  courseId,
+  onDone,
+}: {
+  courseId: string
+  onDone: (exam: ExamOut) => void
+}) {
   const qc = useQueryClient()
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -156,16 +201,17 @@ function NewExamForm({ courseId, onDone }: { courseId: string; onDone: () => voi
         pass_score: Number(passScore),
         show_result: showResult,
       }),
-    onSuccess: () => {
+    onSuccess: (exam) => {
       setErr(null)
       qc.invalidateQueries({ queryKey: ['exams-manage', courseId] })
-      onDone()
+      onDone(exam)
     },
     onError: (e) => setErr(e instanceof ApiError ? localizeDetail(e.detail) : 'تعذّر الإنشاء'),
   })
 
   return (
     <>
+      <p className="muted-t mb-2 text-sm">{str.examManualDraftHint}</p>
       <form
         className="grid gap-2"
         onSubmit={(e) => {
@@ -257,6 +303,7 @@ export function ExamDetailManagePage() {
   const { toast } = useToast()
   const [confirmQ, setConfirmQ] = useState<{ id: string; prompt: string } | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
+  const [confirmPublish, setConfirmPublish] = useState(false)
   const [drafts, setDrafts] = useState<Array<{ key: number; draft: QuestionDraft }>>([])
   const [draftSeq, setDraftSeq] = useState(1)
   const detail = useQuery({
@@ -269,6 +316,19 @@ export function ExamDetailManagePage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['exam-detail', examId] })
       setConfirmQ(null)
+    },
+  })
+
+  const publishDraft = useMutation({
+    mutationFn: () => api.post<ExamOut>(`/exams/${examId}/draft/publish`, {}),
+    onSuccess: () => {
+      setConfirmPublish(false)
+      toast(str.examPublishedToast)
+      qc.invalidateQueries({ queryKey: ['exam-detail', examId] })
+      qc.invalidateQueries({ queryKey: ['exams-manage', detail.data?.course_id] })
+    },
+    onError: (e) => {
+      toast(e instanceof ApiError ? localizeDetail(e.detail) : str.examPublishFailed)
     },
   })
 
@@ -332,7 +392,20 @@ export function ExamDetailManagePage() {
 
   return (
     <main className="mx-auto w-full max-w-4xl px-4 pt-28 sm:px-6">
-      <h1 className="font-heading text-2xl font-bold">{detail.data?.title ?? 'الاختبار'}</h1>
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="font-heading text-2xl font-bold">{detail.data?.title ?? 'الاختبار'}</h1>
+        {detail.data?.status === 'draft' && (
+          <span
+            className="rounded-full border px-2 py-0.5 text-xs"
+            style={{ borderColor: 'var(--gold)' }}
+          >
+            {str.examDraft}
+          </span>
+        )}
+        {detail.data?.status === 'published' && (
+          <span className="muted-t text-xs">{str.examPublished}</span>
+        )}
+      </div>
       <div className="mt-2 flex flex-wrap gap-2 text-sm">
         {detail.data?.course_id && (
           <Link to={`/teach/courses/${detail.data.course_id}/exams`} className="underline">
@@ -345,6 +418,23 @@ export function ExamDetailManagePage() {
         <Link to={`/teach/exams/${examId}/essays`} className="underline">
           تصحيح المقالية
         </Link>
+        {detail.data && (
+          <Link
+            to={`/teach/courses/${detail.data.course_id}/exams?generate=1`}
+            className="underline"
+          >
+            {str.examGenerateRegenerate}
+          </Link>
+        )}
+        {detail.data?.status === 'draft' && (
+          <button
+            type="button"
+            onClick={() => setConfirmPublish(true)}
+            className="underline"
+          >
+            {str.examPublish}
+          </button>
+        )}
       </div>
       {detail.data && <ExamSettingsForm exam={detail.data} examId={examId} />}
       {questions.length === 0 && drafts.length === 0 ? (
@@ -389,6 +479,16 @@ export function ExamDetailManagePage() {
           busy={deleteBusy}
           onConfirm={() => confirmDeleteQ(confirmQ.id)}
           onCancel={() => setConfirmQ(null)}
+        />
+      )}
+      {confirmPublish && (
+        <ConfirmDialog
+          title={str.examPublishConfirmTitle}
+          message={str.examPublishConfirmBody}
+          confirmLabel={str.examPublishConfirmLabel}
+          busy={publishDraft.isPending}
+          onConfirm={() => publishDraft.mutate()}
+          onCancel={() => setConfirmPublish(false)}
         />
       )}
     </main>

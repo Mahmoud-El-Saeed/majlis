@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.attempt import Attempt, AttemptAnswer, AttemptStatus
 from app.models.course import Course
 from app.models.enrollment import EnrollmentStatus
-from app.models.exam import Exam, ShowResultMode
+from app.models.exam import Exam, ExamStatus, ShowResultMode
 from app.models.question import Question, QuestionType
 from app.models.user import Role, User
 from app.repositories.attempt_answer_repository import attempt_answer_repository
@@ -274,6 +274,8 @@ async def start_attempt(
 ) -> tuple[Attempt, list[Question], list[AttemptAnswer]]:
     exam, course = await _exam_and_course(db, exam_id)
     await _require_student_taker(db, actor, course)
+    if exam.status != ExamStatus.published:
+        raise AttemptNotFound("Exam not found.")
     now = datetime.now(UTC)
     _check_open_for_start(exam, now)
 

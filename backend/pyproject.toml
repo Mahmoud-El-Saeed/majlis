@@ -28,6 +28,7 @@ dependencies = [
   "qdrant-client==1.19.0",
   "google-genai>=1.0,<3",
   "langchain-core==1.9.1",
+  "langgraph==1.2.9",
 ]
 
 [dependency-groups]

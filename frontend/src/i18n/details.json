@@ -314,6 +314,51 @@
       "ar": "العنوان لا يمكن أن يكون فارغًا"
     },
     {
+      "id": "exam_already_published",
+      "detail": "Exam is already published.",
+      "ar": "الاختبار منشور بالفعل"
+    },
+    {
+      "id": "exam_generation_lesson_scope",
+      "detail": "Select exactly one lesson for lesson scope.",
+      "ar": "اختر درسًا واحدًا لنطاق الدرس الواحد"
+    },
+    {
+      "id": "exam_generation_lessons_scope",
+      "detail": "Select at least one lesson for lessons scope.",
+      "ar": "اختر درسًا واحدًا على الأقل لنطاق الدروس"
+    },
+    {
+      "id": "exam_generation_course_scope",
+      "detail": "Course scope must not include lesson ids.",
+      "ar": "نطاق السلسلة كاملة لا يقبل تحديد دروس"
+    },
+    {
+      "id": "exam_generation_duplicate_type",
+      "detail": "Each question type may appear only once.",
+      "ar": "لا يمكن تكرار نوع السؤال"
+    },
+    {
+      "id": "exam_generation_no_specs",
+      "detail": "Choose at least one question type with a positive count.",
+      "ar": "اختر نوع سؤال واحدًا على الأقل بعدد أكبر من صفر"
+    },
+    {
+      "id": "exam_generation_too_many",
+      "detail": "Requested question count exceeds the maximum.",
+      "ar": "عدد الأسئلة المطلوب يتجاوز الحد الأقصى"
+    },
+    {
+      "id": "exam_generation_queue_failed",
+      "detail": "Could not queue exam generation.",
+      "ar": "تعذّر بدء توليد الاختبار — أعد المحاولة"
+    },
+    {
+      "id": "exam_generation_not_found",
+      "detail": "Exam generation not found.",
+      "ar": "عملية توليد الاختبار غير موجودة"
+    },
+    {
       "id": "question_max_score_positive",
       "detail": "max_score must be positive.",
       "ar": "الدرجة العظمى يجب أن تكون أكبر من صفر"

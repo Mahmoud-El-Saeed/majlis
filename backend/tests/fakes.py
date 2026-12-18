@@ -86,17 +86,21 @@ class FakeTranscriptionQueue:
 
 
 class FakeKnowledgeQueue:
-    """Knowledge queue seam fake: records mapping/index jobs, never Redis."""
+    """Knowledge queue seam fake: records mapping/index/generation jobs, never Redis."""
 
     def __init__(self) -> None:
         self.mapping_jobs: list[tuple[str, str]] = []
         self.indexing_jobs: list[tuple[str, str]] = []
+        self.generation_jobs: list[tuple[str, str]] = []
 
     async def enqueue_mapping(self, lesson_id: str, job_id: str) -> None:
         self.mapping_jobs.append((lesson_id, job_id))
 
     async def enqueue_indexing(self, lesson_id: str, job_id: str) -> None:
         self.indexing_jobs.append((lesson_id, job_id))
+
+    async def enqueue_generation(self, generation_id: str, job_id: str) -> None:
+        self.generation_jobs.append((generation_id, job_id))
 
 
 class FakeVectorStore:

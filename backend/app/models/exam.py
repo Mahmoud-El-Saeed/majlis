@@ -16,6 +16,15 @@ class ShowResultMode(enum.StrEnum):
     after_publish = "after_publish"
 
 
+class ExamStatus(enum.StrEnum):
+    """Authoring lifecycle (ticket 05): every new Exam (manual or generated)
+    starts as a draft until the teacher explicitly publishes it. Rows
+    existing before the migration stay published."""
+
+    draft = "draft"
+    published = "published"
+
+
 class Exam(Base):
     """Exam = teacher-authored assessment for a course, optionally one lesson.
 
@@ -43,6 +52,11 @@ class Exam(Base):
         SQLEnum(ShowResultMode, name="exam_show_result", native_enum=True, validate_strings=True),
         default=ShowResultMode.immediate,
         server_default="immediate",
+    )
+    status: Mapped[ExamStatus] = mapped_column(
+        SQLEnum(ExamStatus, name="exam_status", native_enum=True, validate_strings=True),
+        default=ExamStatus.draft,
+        server_default="draft",
     )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id"), nullable=True

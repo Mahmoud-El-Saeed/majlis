@@ -297,6 +297,53 @@ export const str = {
   chatDeleteConfirm: 'احذف المحادثة',
   chatDeleteShort: 'حذف',
   chatDeleteSessionLabel: (title: string): string => `حذف: ${title}`,
+  // Ticket 05: AI exam generation draft → review → publish.
+  examDraft: 'مسودة',
+  examPublished: 'منشور',
+  examGenerate: 'توليد اختبار',
+  examGenerateTitle: 'توليد اختبار جديد',
+  examGenerateHint: 'يُنشئ مسودة للمراجعة من محتوى دروسك فقط — لا يظهر للطلاب قبل النشر.',
+  examGenerateSubmit: 'ابدأ التوليد',
+  examGenerating: 'جارٍ توليد الاختبار…',
+  examGenerateDone: 'جاهز — افتح المسودة للمراجعة',
+  examGenerateRegenerate: 'توليد مسودة جديدة',
+  examManualDraftHint: 'يُنشأ الاختبار كمسودة — أضف الأسئلة ثم انشره عندما يجهز.',
+  examPublish: 'نشر الاختبار',
+  examPublishConfirmTitle: 'نشر الاختبار',
+  examPublishConfirmBody: 'سيصبح الاختبار ظاهرًا للطلاب المفعّلين وفق إعدادات النشر. هل تريد النشر؟',
+  examPublishConfirmLabel: 'نشر',
+  examPublishedToast: 'نُشر الاختبار',
+  examPublishFailed: 'تعذّر نشر الاختبار',
+  examGenerateFailedFallback: 'تعذّر توليد الاختبار — أعد المحاولة',
+  examGenerationNoContent: 'لا يوجد محتوى في الدروس المختارة — أضف نص الكتاب أو التفريغ أولًا',
+  examScope: 'النطاق',
+  examScopeLesson: 'درس واحد',
+  examScopeLessons: 'عدة دروس',
+  examScopeCourse: 'السلسلة كاملة',
+  examSelectLesson: 'اختر درسًا',
+  examSelectLessons: 'اختر الدروس',
+  examNoLessons: 'لا توجد دروس في هذه السلسلة بعد',
+  examQuestionTypes: 'أنواع الأسئلة والأعداد والدرجات',
+  examTypeMcq: 'اختيار من متعدد',
+  examTypeTf: 'صح / خطأ',
+  examTypeEssay: 'مقالية',
+  examCountLabel: 'العدد',
+  examScoreLabel: 'درجة السؤال',
+  examDifficulty: 'الصعوبة',
+  examDifficultyEasy: 'سهل',
+  examDifficultyMedium: 'متوسط',
+  examDifficultyHard: 'صعب',
+  examLanguage: 'اللغة',
+  examLanguageArabic: 'العربية',
+  examLanguageEnglish: 'الإنجليزية',
+  examExampleQuestions: 'أسئلة مثال (اختياري)',
+  examExamplePlaceholder: 'اكتب مثالًا أو أكثر لأسلوب الأسئلة المطلوبة…',
+  examTitleOptional: 'عنوان الاختبار (اختياري)',
+  examGenerationNeedsSpec: 'اختر نوعًا واحدًا على الأقل بعدد أكبر من صفر',
+  examGenerationInvalidCount: 'العدد يجب أن يكون صحيحًا من 0 إلى 50',
+  examGenerationInvalidScore: 'درجة السؤال يجب أن تكون أكبر من صفر',
+  examGenerationNeedsLesson: 'اختر درسًا واحدًا على الأقل',
+  examGeneratingRetry: 'تعذّر بدء التوليد — أعد المحاولة',
 } as const
 
 // Ticket 01: outcomes are a native DB enum; one Arabic label here keeps the
@@ -376,6 +423,17 @@ export const knowledgeErrorAr: Record<string, string> = {
 
 export function knowledgeErrorText(code: string | null | undefined): string {
   return (code && knowledgeErrorAr[code]) || str.unexpectedError
+}
+
+// Ticket 05: generation job error codes (native PG enum); the quota code uses
+// the shared busy copy from the error catalog so the user sees one wording.
+export function generationErrorAr(code: string | null | undefined): string {
+  if (code === 'generation_quota_exceeded') {
+    return detailById('llm_all_keys_unavailable')
+  }
+  if (code === 'generation_no_content') return str.examGenerationNoContent
+  if (code === 'generation_failed') return str.examGenerateFailedFallback
+  return str.examGenerateFailedFallback
 }
 
 export function indexStatusAr(status: string | undefined): string {

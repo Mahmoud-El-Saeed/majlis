@@ -13,6 +13,8 @@ class KnowledgeQueue(Protocol):
 
     async def enqueue_indexing(self, lesson_id: str, job_id: str) -> None: ...
 
+    async def enqueue_generation(self, generation_id: str, job_id: str) -> None: ...
+
 
 class CeleryKnowledgeQueue:
     async def enqueue_mapping(self, lesson_id: str, job_id: str) -> None:
@@ -24,3 +26,8 @@ class CeleryKnowledgeQueue:
         from app.worker.tasks.knowledge import index_lesson
 
         await asyncio.to_thread(index_lesson.delay, lesson_id, job_id)
+
+    async def enqueue_generation(self, generation_id: str, job_id: str) -> None:
+        from app.worker.tasks.exams import generate_exam
+
+        await asyncio.to_thread(generate_exam.delay, generation_id, job_id)

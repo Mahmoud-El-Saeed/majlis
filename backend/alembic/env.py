@@ -15,6 +15,7 @@ from app.models import course as _course  # noqa: F401
 from app.models import enrollment as _enrollment  # noqa: F401
 from app.models import enrollment_code as _enrollment_code  # noqa: F401
 from app.models import exam as _exam  # noqa: F401
+from app.models import exam_generation as _exam_generation  # noqa: F401
 from app.models import knowledge as _knowledge  # noqa: F401
 from app.models import lesson as _lesson  # noqa: F401
 from app.models import lesson_attachment as _lesson_attachment  # noqa: F401

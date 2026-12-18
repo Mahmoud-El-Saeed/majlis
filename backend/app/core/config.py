@@ -212,6 +212,13 @@ class Settings(BaseSettings):
     CHAT_HISTORY_TURNS: int = 6
     # Ticket 04 Slice 4C: config cap clamping the sessions-list page size.
     CHAT_SESSIONS_LIST_MAX: int = 200
+    # Ticket 05: exam generation runs in the worker. The provider/model/limits
+    # are configuration, and the same vault seam owns key rotation + usage log.
+    EXAM_GENERATION_PROVIDER: Literal["groq", "openrouter"] = "groq"
+    EXAM_GENERATION_MAX_QUESTIONS: int = 50
+    EXAM_GENERATION_MAX_SOURCE_CHARS: int = 40000
+    EXAM_GENERATION_MAX_TOKENS: int = 8192
+    EXAM_GENERATION_HTTP_TIMEOUT_SEC: float = 180.0
 
     def smtp_credentials(self) -> tuple[str, str] | None:
         """Credentials for SMTP auth, or None when the relay is unauthenticated.

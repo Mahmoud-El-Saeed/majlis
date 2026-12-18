@@ -4,7 +4,14 @@ from .course import Course
 from .course_attachment import CourseAttachment
 from .enrollment import Enrollment, EnrollmentStatus
 from .enrollment_code import EnrollmentCode
-from .exam import Exam, ShowResultMode
+from .exam import Exam, ExamStatus, ShowResultMode
+from .exam_generation import (
+    ExamDifficulty,
+    ExamGeneration,
+    ExamGenerationErrorCode,
+    ExamGenerationScope,
+    ExamGenerationStatus,
+)
 from .knowledge import (
     BookPassage,
     ChatDailyUsage,
@@ -69,6 +76,12 @@ __all__ = [
     "IndexStatus",
     "KnowledgeErrorCode",
     "Exam",
+    "ExamDifficulty",
+    "ExamGeneration",
+    "ExamGenerationErrorCode",
+    "ExamGenerationScope",
+    "ExamGenerationStatus",
+    "ExamStatus",
     "Lesson",
     "LessonAttachment",
     "LessonMediaType",

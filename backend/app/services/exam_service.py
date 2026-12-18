@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.exam import Exam, ShowResultMode
+from app.models.exam import Exam, ExamStatus, ShowResultMode
 from app.models.question import Question, QuestionType
 from app.models.user import User
 from app.repositories.attempt_repository import attempt_repository
@@ -30,6 +30,10 @@ class ExamForbidden(ExamError):
 
 
 class QuestionNotFound(ExamError):
+    pass
+
+
+class ExamConflict(ExamError):
     pass
 
 
@@ -77,6 +81,7 @@ async def create_exam(db: AsyncSession, actor: User, course_id: str, data: ExamC
         close_at=data.close_at,
         pass_score=data.pass_score,
         show_result=ShowResultMode(data.show_result),
+        status=ExamStatus.draft,
         created_by=actor.id,
     )
     if not exam.title:
@@ -139,6 +144,8 @@ async def list_student_exams(
     if not await can_view(db, actor, course):
         raise ExamForbidden("Not authorized.")
     exams = await exam_repository.list_for_course(db, course.id)
+    if not can_write(actor, course):
+        exams = [exam for exam in exams if exam.status == ExamStatus.published]
     return [(exam, await _student_progress(db, actor, exam)) for exam in exams]
 
 
@@ -158,6 +165,8 @@ async def get_student_exam_detail(
     exam, course = await _exam_and_course(db, exam_id)
     if not await can_view(db, actor, course):
         raise ExamForbidden("Not authorized.")
+    if exam.status != ExamStatus.published and not can_write(actor, course):
+        raise ExamNotFound("Exam not found.")
     questions_count = await question_repository.count_for_exam(db, exam.id)
     progress = await _student_progress(db, actor, exam)
     return exam, questions_count, progress
@@ -241,6 +250,18 @@ async def update_exam(db: AsyncSession, actor: User, exam_id: str, data: ExamUpd
     return exam
 
 
+async def publish_exam_draft(db: AsyncSession, actor: User, exam_id: str) -> Exam:
+    """Explicit draft -> published transition (ticket 05)."""
+    exam, course = await _exam_and_course(db, exam_id)
+    _check_can_write(actor, course)
+    if exam.status == ExamStatus.published:
+        raise ExamConflict("Exam is already published.")
+    exam.status = ExamStatus.published
+    await db.flush()
+    await db.refresh(exam)
+    return exam
+
+
 async def delete_exam(db: AsyncSession, actor: User, exam_id: str) -> None:
     exam, course = await _exam_and_course(db, exam_id)
     _check_can_write(actor, course)
@@ -254,7 +275,7 @@ def _default_score(max_score: int | None) -> int:
     return score
 
 
-def _check_question_shapes(
+def check_question_shapes(
     qtype: str,
     options: list[str] | None,
     correct_index: int | None,
@@ -304,7 +325,7 @@ async def create_question(
     prompt = data.prompt.strip()
     if not prompt:
         raise ExamError("Prompt must not be blank.")
-    options, correct_index, correct_answer, score = _check_question_shapes(
+    options, correct_index, correct_answer, score = check_question_shapes(
         data.type, data.options, data.correct_index, data.correct_answer, data.max_score
     )
     question = Question(
@@ -362,7 +383,7 @@ async def update_question(
     merged_prompt = data.prompt.strip() if data.prompt is not None else question.prompt
     if not merged_prompt.strip():
         raise ExamError("Prompt must not be blank.")
-    options, correct_index, correct_answer, score = _check_question_shapes(
+    options, correct_index, correct_answer, score = check_question_shapes(
         merged_type, merged_options, merged_index, merged_answer, merged_score
     )
     question.type = QuestionType(merged_type)
