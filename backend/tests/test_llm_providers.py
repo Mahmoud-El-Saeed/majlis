@@ -111,6 +111,38 @@ async def test_groq_structured_output_is_pydantic_validated_with_tokens() -> Non
     assert result.tokens_out == 3
 
 
+async def test_chat_adapter_closes_provider_async_client() -> None:
+    from langchain_core.messages import AIMessage
+
+    class _SdkClient:
+        closed = False
+
+        async def close(self) -> None:
+            self.closed = True
+
+    class _AsyncClient:
+        def __init__(self) -> None:
+            self._client = _SdkClient()
+            self.closed = self._client
+
+    class _Model:
+        def __init__(self) -> None:
+            self.async_client = _AsyncClient()
+
+        async def ainvoke(self, text: str) -> AIMessage:
+            return AIMessage(content="pong")
+
+    model = _Model()
+    client = GroqClient(chat_factory=lambda op, key: model)  # type: ignore[arg-type,return-value]
+
+    await client.call(
+        ProviderOp(kind="chat", model="openai/gpt-oss-20b", text="ping"),
+        "gsk_secret1234",
+    )
+
+    assert model.async_client.closed.closed is True
+
+
 async def test_openrouter_adapter_reads_usage_from_fake_chat_model() -> None:
     from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
     from langchain_core.messages import AIMessage
