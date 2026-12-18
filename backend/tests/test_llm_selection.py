@@ -301,6 +301,14 @@ def test_model_for_resolves_fast_and_embedding_from_config() -> None:
         == "test-openrouter-fast"
     )
     assert (
+        llm_key_service.model_for(LlmProvider.experientiallabs, "fast")
+        == "test-experientiallabs-fast"
+    )
+    assert (
+        llm_key_service.model_for(LlmProvider.experientiallabs, "strong")
+        == "test-experientiallabs-strong"
+    )
+    assert (
         llm_key_service.model_for(LlmProvider.gemini, "embedding")
         == "test-gemini-embedding"
     )

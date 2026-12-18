@@ -100,6 +100,9 @@ services:
       GROQ_STRONG_MODEL: ${GROQ_STRONG_MODEL:-}
       OPENROUTER_FAST_MODEL: ${OPENROUTER_FAST_MODEL:-stealth/tinsel-alpha}
       OPENROUTER_STRONG_MODEL: ${OPENROUTER_STRONG_MODEL:-}
+      EXPERIENTIALLABS_BASE_URL: ${EXPERIENTIALLABS_BASE_URL:-https://api.experientiallabs.ai/v1}
+      EXPERIENTIALLABS_FAST_MODEL: ${EXPERIENTIALLABS_FAST_MODEL:-gpt-6-luna}
+      EXPERIENTIALLABS_STRONG_MODEL: ${EXPERIENTIALLABS_STRONG_MODEL:-gpt-6-luna}
       GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
       # Ticket 03 (ADR-0017): Qdrant dev service in compose; production points
       # QDRANT_URL at Qdrant Cloud with its infra API key (never a vault key).
@@ -111,6 +114,20 @@ services:
       RAG_MIN_SCORE: ${RAG_MIN_SCORE:-0.35}
       EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-768}
       RAG_ANSWER_PROVIDER: ${RAG_ANSWER_PROVIDER:-groq}
+      # Ticket 07 (ADR-0022): bounded agentic retrieval is behind the eval gate;
+      # off/shadow keep the one-shot pipeline serving, on requires per-course
+      # re-pass under the agent version. Budgets match config.py defaults.
+      CHAT_AGENT_MODE: ${CHAT_AGENT_MODE:-off}
+      CHAT_AGENT_MAX_RADIUS: ${CHAT_AGENT_MAX_RADIUS:-2}
+      CHAT_AGENT_MAX_SEARCHES: ${CHAT_AGENT_MAX_SEARCHES:-2}
+      CHAT_AGENT_MAX_EXPANSIONS: ${CHAT_AGENT_MAX_EXPANSIONS:-1}
+      CHAT_AGENT_MAX_PROVIDER_CALLS: ${CHAT_AGENT_MAX_PROVIDER_CALLS:-5}
+      CHAT_AGENT_TURN_TIMEOUT_SEC: ${CHAT_AGENT_TURN_TIMEOUT_SEC:-45}
+      CHAT_AGENT_GRADE_HTTP_TIMEOUT_SEC: ${CHAT_AGENT_GRADE_HTTP_TIMEOUT_SEC:-30}
+      CHAT_AGENT_GENERATE_HTTP_TIMEOUT_SEC: ${CHAT_AGENT_GENERATE_HTTP_TIMEOUT_SEC:-45}
+      CHAT_AGENT_GRADE_MAX_TOKENS: ${CHAT_AGENT_GRADE_MAX_TOKENS:-1024}
+      CHAT_AGENT_LINKED_EXPLANATION_MAX_CHARS: ${CHAT_AGENT_LINKED_EXPLANATION_MAX_CHARS:-4000}
+      CHAT_AGENT_RECURSION_LIMIT: ${CHAT_AGENT_RECURSION_LIMIT:-12}
       # Seam 3 storage (ticket 05): Cloudflare R2 credentials come from the
       # shell environment (or an `infra/.env` file) — never hardcoded here.
       # R2 CORS (set once in the Cloudflare dashboard for the bucket).

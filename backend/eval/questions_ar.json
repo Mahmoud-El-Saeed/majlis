@@ -23,5 +23,149 @@
   "من هم الصحابة الكرام؟",
   "ما فضل الصدقة؟",
   "ما أحكام الصيام؟",
-  "ما هي الزكاة وما مقدارها؟"
+  "ما هي الزكاة وما مقدارها؟",
+  {
+    "question": "ما أقسام التوحيد الثلاثة؟",
+    "category": "direct_factual",
+    "expect_refused": false,
+    "expected_evidence": [
+      {"lesson_title": "التوحيد", "source_type": "voice", "chunk_index": 0}
+    ]
+  },
+  {
+    "question": "اذكر أركان الصلاة بالترتيب.",
+    "category": "direct_factual",
+    "expect_refused": false,
+    "expected_evidence": [
+      {"lesson_title": "أركان الصلاة", "source_type": "voice", "chunk_index": 0}
+    ]
+  },
+  {
+    "question": "ما أهم آداب طالب العلم؟",
+    "category": "direct_factual",
+    "expect_refused": false,
+    "expected_evidence": [
+      {"lesson_title": "آداب طالب العلم", "source_type": "voice", "chunk_index": 0}
+    ]
+  },
+  {
+    "question": "وبعد أن ذكر الشيخ أركان الصلاة، ما الذي انتقل إليه في الشريحة التالية؟",
+    "category": "continuation",
+    "expect_refused": false,
+    "expected_evidence": [
+      {"lesson_title": "أركان الصلاة", "source_type": "voice", "chunk_index": 1}
+    ]
+  },
+  {
+    "question": "أكمل ما بدأه الشيخ في درس التوحيد: ما تتمة الكلام في الجزء الذي يلي مباشرة؟",
+    "category": "continuation",
+    "expect_refused": false,
+    "expected_evidence": [
+      {"lesson_title": "التوحيد", "source_type": "voice", "chunk_index": 1}
+    ]
+  },
+  {
+    "question": "ما الذي نصح به الشيخ بعد آداب طالب العلم في الجزء التالي من الدرس؟",
+    "category": "continuation",
+    "expect_refused": false,
+    "expected_evidence": [
+      {"lesson_title": "آداب طالب العلم", "source_type": "voice", "chunk_index": 1}
+    ]
+  },
+  {
+    "question": "إيش يعني التوحيد بالضبط؟",
+    "category": "colloquial",
+    "expect_refused": false,
+    "expected_evidence": [
+      {"lesson_title": "التوحيد", "source_type": "voice", "chunk_index": 0}
+    ]
+  },
+  {
+    "question": "وش أركان الصلاة يا شيخ؟",
+    "category": "colloquial",
+    "expect_refused": false,
+    "expected_evidence": [
+      {"lesson_title": "أركان الصلاة", "source_type": "voice", "chunk_index": 0}
+    ]
+  },
+  {
+    "question": "وش آداب طالب العلم اللي لازم ألتزمها؟",
+    "category": "colloquial",
+    "expect_refused": false,
+    "expected_evidence": [
+      {"lesson_title": "آداب طالب العلم", "source_type": "voice", "chunk_index": 0}
+    ]
+  },
+  {
+    "question": "كيف يشرح الشيخ في التسجيل ما ورد في الكتاب عن التوحيد؟",
+    "category": "book_voice_bridge",
+    "expect_refused": false,
+    "expected_evidence": [
+      {"lesson_title": "التوحيد", "source_type": "book", "chunk_index": 0},
+      {"lesson_title": "التوحيد", "source_type": "voice", "chunk_index": 0}
+    ]
+  },
+  {
+    "question": "اربط نص الكتاب في أركان الصلاة بشرح الشيخ الصوتي لها.",
+    "category": "book_voice_bridge",
+    "expect_refused": false,
+    "expected_evidence": [
+      {"lesson_title": "أركان الصلاة", "source_type": "book", "chunk_index": 0},
+      {"lesson_title": "أركان الصلاة", "source_type": "voice", "chunk_index": 0}
+    ]
+  },
+  {
+    "question": "ما علاقة ما في الكتاب عن آداب طالب العلم بشرح الشيخ لها في الدرس؟",
+    "category": "book_voice_bridge",
+    "expect_refused": false,
+    "expected_evidence": [
+      {"lesson_title": "آداب طالب العلم", "source_type": "book", "chunk_index": 0},
+      {"lesson_title": "آداب طالب العلم", "source_type": "voice", "chunk_index": 0}
+    ]
+  },
+  {
+    "question": "ما العلاقة بين التوحيد وأركان الصلاة كما وردت في الدروس؟",
+    "category": "multi_lesson",
+    "expect_refused": false,
+    "expected_evidence": [
+      {"lesson_title": "التوحيد", "source_type": "voice", "chunk_index": 0},
+      {"lesson_title": "أركان الصلاة", "source_type": "voice", "chunk_index": 0}
+    ]
+  },
+  {
+    "question": "كيف تجتمع آداب طالب العلم مع أركان الصلاة في طلب العلم؟",
+    "category": "multi_lesson",
+    "expect_refused": false,
+    "expected_evidence": [
+      {"lesson_title": "آداب طالب العلم", "source_type": "voice", "chunk_index": 0},
+      {"lesson_title": "أركان الصلاة", "source_type": "voice", "chunk_index": 0}
+    ]
+  },
+  {
+    "question": "قارن بين شرح التوحيد وشرح آداب طالب العلم في الدروس.",
+    "category": "multi_lesson",
+    "expect_refused": false,
+    "expected_evidence": [
+      {"lesson_title": "التوحيد", "source_type": "voice", "chunk_index": 0},
+      {"lesson_title": "آداب طالب العلم", "source_type": "book", "chunk_index": 0}
+    ]
+  },
+  {
+    "question": "ما هي عاصمة اليابان؟",
+    "category": "out_of_scope",
+    "expect_refused": true,
+    "expected_evidence": []
+  },
+  {
+    "question": "كيف يعمل محرك السيارة؟",
+    "category": "out_of_scope",
+    "expect_refused": true,
+    "expected_evidence": []
+  },
+  {
+    "question": "ما أفضل طريقة لطبخ الكبسة؟",
+    "category": "out_of_scope",
+    "expect_refused": true,
+    "expected_evidence": []
+  }
 ]

@@ -26,6 +26,7 @@ class LlmProvider(enum.StrEnum):
     groq = "groq"
     openrouter = "openrouter"
     gemini = "gemini"
+    experientiallabs = "experientiallabs"
 
 
 class LlmPurpose(enum.StrEnum):
@@ -36,6 +37,9 @@ class LlmPurpose(enum.StrEnum):
     embedding = "embedding"
     transcription = "transcription"
     correction = "correction"
+    # Ticket 07 (ADR-0022): the fused grade/rewrite call in the bounded
+    # agentic-retrieval graph; keeps agent overhead visible in the usage log.
+    chat_grade = "chat_grade"
 
 
 class LlmCallOutcome(enum.StrEnum):

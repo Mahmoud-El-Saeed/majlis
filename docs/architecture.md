@@ -55,7 +55,7 @@ backend/
 │   ├── core/                # config, security (JWT/Fernet), database, rate-limit, queues
 │   ├── models/              # SQLAlchemy models (one module per aggregate)
 │   ├── schemas/             # Pydantic request/response per endpoint
-│   ├── services/            # business logic (enrollment, grading, rotation, RAG, exam generation)
+│   ├── services/            # business logic (enrollment, grading, rotation, RAG/chat incl. optional bounded LangGraph agent loop, ADR-0022, exam generation)
 │   ├── worker/              # Celery app + transcription/knowledge/exam-generation tasks
 │   ├── repositories/        # data access per aggregate
 │   └── main.py              # app entry, lifespan, middleware, router
@@ -306,12 +306,12 @@ erDiagram
     llm_api_keys ||--o{ llm_key_daily_usage : tracks
 ```
 
-Status enums: `enrollments.status` = pending/approved/rejected/blocked; `lessons.status` = pending/processing/ready; `lessons.transcription_status` / `passage_status` / `index_status` = pending/processing/ready/failed; `exams.status` = draft/published; `exams.show_result` = immediate/after_publish; `explanation_links.source` = ai_proposed/teacher; `verdict`/`rag_quality_gates.status` = pending/passed/failed (effective gate can read `stale` when pipeline versions differ); `exam_generations.status` = processing/ready/failed (scope lesson/lessons/course, difficulty easy/medium/hard); `chat_messages.role` = user/assistant. Gradebook is a read projection over attempts, not a table. RAG chunks live in Qdrant (metadata: lesson_id, course_id, pages, passage/segment IDs, source_type voice|book), not Postgres; a course's chat opens only when its recorded quality gate matches the serving pipeline version.
+Status enums: `enrollments.status` = pending/approved/rejected/blocked; `lessons.status` = pending/processing/ready; `lessons.transcription_status` / `passage_status` / `index_status` = pending/processing/ready/failed; `exams.status` = draft/published; `exams.show_result` = immediate/after_publish; `explanation_links.source` = ai_proposed/teacher; `verdict`/`rag_quality_gates.status` = pending/passed/failed (effective gate can read `stale` when pipeline versions differ); `exam_generations.status` = processing/ready/failed (scope lesson/lessons/course, difficulty easy/medium/hard); `chat_messages.role` = user/assistant; `llm_usage_log.purpose` includes `chat_grade` for the agent's fused grading call; `llm_provider` includes `groq`/`openrouter`/`gemini`/`experientiallabs` (`langchain-openai` against the configured OpenAI-compatible base URL). Gradebook is a read projection over attempts, not a table. RAG chunks live in Qdrant (metadata: lesson_id, course_id, pages, passage/segment IDs, source_type voice|book), not Postgres; a course's chat opens only when its recorded quality gate matches the serving pipeline version.
 
 ## 6. Key flows
 
 - **Upload & transcription:** API presigned PUT → browser → R2 → client confirm → API verify → lesson media ready; confirm enqueues Celery transcription (ADR-0016) → worker Whisper raw → correction → captions + RAG source (teacher can retry a failed job).
 - **Knowledge:** book transcript → book passages → AI-proposed explanation links → teacher review; worker indexes voice + reviewed book chunks into Qdrant (ADR-0017); admin RAG eval grading records the per-course gate (pass rate) for the serving pipeline version.
-- **Chat:** per-course chat over the gated RAG core → cited answers, Redis cache and daily quota; sessions/messages persisted in Postgres.
+- **Chat:** per-course chat over the gated RAG core → cited answers, Redis cache and daily quota; sessions/messages persisted in Postgres. An optional bounded LangGraph agent loop (`services/chat_agent.py`, ADR-0022) is selected by `CHAT_AGENT_MODE` (`off` default one-shot, `shadow` eval-CLI only, `on` serves the agent after a three-arm eval win and per-course gate re-pass).
 - **Exam:** author (07) or AI-generate (05: Celery + LangGraph StateGraph, ADR-0021) → draft → publish draft → take + auto-grade (08) → manual grade + publish results (09).
 - **Enroll:** code → pending → teacher approve/reject/block.

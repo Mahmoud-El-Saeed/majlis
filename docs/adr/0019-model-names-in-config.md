@@ -21,8 +21,11 @@ exactly this reason.
 - Model names are deployment configuration, resolved per provider and
   workload role at call time (`llm_key_service.model_for`):
   `GROQ_FAST_MODEL`, `GROQ_STRONG_MODEL`, `OPENROUTER_FAST_MODEL`,
-  `OPENROUTER_STRONG_MODEL`, `GEMINI_EMBEDDING_MODEL`. Strong models default
-  to empty (unset) until the generation tickets (04/05) need them; resolving
+  `OPENROUTER_STRONG_MODEL`, `EXPERIENTIALLABS_FAST_MODEL`,
+  `EXPERIENTIALLABS_STRONG_MODEL`, `GEMINI_EMBEDDING_MODEL`. The OpenAI-compatible
+  Experiential Labs endpoint adds its base URL as deployment config too
+  (`EXPERIENTIALLABS_BASE_URL`), not vault data. Strong models default to
+  empty (unset) until the generation tickets (04/05) need them; resolving
   an unconfigured combination is a configuration error, never an empty model
   sent upstream. Whisper is not part of `model_for`: the transcription call
   site reads the existing `TRANSCRIBE_MODEL` setting directly, as it did

@@ -14,10 +14,12 @@ hand-rolled request/response/error handling per provider.
 ## Decision
 
 - **Chat** (probe, correction, passage linking, answers, exam generation):
-  the maintained LangChain integrations — `langchain-groq` (`ChatGroq`) and
+  the maintained LangChain integrations — `langchain-groq` (`ChatGroq`),
   `langchain-openrouter` (`ChatOpenRouter`, built on the official OpenRouter
-  SDK). Structured output is Pydantic-first via `with_structured_output`
-  (tool-calling), never "please reply with JSON" prompt parsing.
+  SDK) and `langchain-openai` (`ChatOpenAI`) for the OpenAI-compatible
+  Experiential Labs endpoint (`EXPERIENTIALLABS_BASE_URL`). Structured output
+  is Pydantic-first via `with_structured_output` (tool-calling), never
+  "please reply with JSON" prompt parsing.
 - **Whisper transcription**: the native `groq` SDK (`AsyncGroq`), because
   `langchain-groq` has no speech-to-text surface.
 - **Gemini embeddings**: the native `google-genai` SDK (`client.aio.models.embed_content`),
@@ -28,8 +30,8 @@ hand-rolled request/response/error handling per provider.
   provider attempt (quota reservation and usage logging stay truthful).
   `ChatOpenRouter`'s timeout is milliseconds; adapters convert.
 - Libraries are pinned in `pyproject.toml` (`langchain-groq`, `langchain-openrouter`,
-  `langchain-core`, `groq`, `google-genai<3` — v3 changes transport/API defaults,
-  so the cap is deliberate).
+  `langchain-openai`, `langchain-core`, `groq`, `google-genai<3` — v3 changes
+  transport/API defaults, so the cap is deliberate).
 
 ## Consequences
 

@@ -31,10 +31,12 @@ Config vars: `APP_ENV=prod`, `FRONTEND_URL`, `CORS_ORIGINS`,
 `QDRANT_URL`, `QDRANT_API_KEY` (infra secrets, not vault keys),
 `GROQ_STRONG_MODEL`, and the model/limit vars from `backend/app/core/config.py`
 (`GROQ_FAST_MODEL`, `OPENROUTER_FAST_MODEL`, `OPENROUTER_STRONG_MODEL`,
-`GEMINI_EMBEDDING_MODEL`, `TRANSCRIBE_*`, `CORRECTION_*`, `RAG_*`, `CHAT_*`,
-`EXAM_GENERATION_*`). `DATABASE_URL` and `REDIS_URL` are attached by Heroku.
-Provider API keys (Groq, Gemini, optional OpenRouter) live only in the
-encrypted vault (Admin → Vault), never in config vars or the repo.
+`EXPERIENTIALLABS_BASE_URL`, `EXPERIENTIALLABS_FAST_MODEL`,
+`EXPERIENTIALLABS_STRONG_MODEL`, `GEMINI_EMBEDDING_MODEL`, `TRANSCRIBE_*`,
+`CORRECTION_*`, `RAG_*`, `CHAT_*`, `CHAT_AGENT_*`, `EXAM_GENERATION_*`).
+`DATABASE_URL` and `REDIS_URL` are attached by Heroku.
+Provider API keys (Groq, Gemini, optional OpenRouter/Experiential Labs) live
+only in the encrypted vault (Admin → Vault), never in config vars or the repo.
 `MASTER_ENCRYPTION_KEY` is generated as a Fernet key and is the only
 provider-related env secret:
 
@@ -81,7 +83,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://api.majlis.elsaeed.dev/health  
 curl -s -o /dev/null -w '%{http_code}\n' https://majlis.elsaeed.dev/             # 200
 ```
 
-The current Alembic head is `d0f94fe604bb` (`heroku run alembic current` must
+The current Alembic head is `2768b127098d` (`heroku run alembic current` must
 match `alembic heads` in the deployed image). The worker uses the same
 `REDIS_URL` as broker/result backend and the same Postgres/Qdrant/R2/vault
 config as `web`; it has no HTTP health endpoint, so verify it with
@@ -139,8 +141,8 @@ Caveats, in order of importance:
 - **AI boundary (v24 onward):** the pre-AI code (`1e19831`, release v23 and
   earlier) has no `worker` process type, no ffmpeg in its image and no AI
   migrations. After
-  the database reaches `d0f94fe604bb`, `heroku releases:rollback v23` runs the
-  old image's `alembic upgrade head`, cannot find revision `d0f94fe604bb`, and
+  the database reaches `2768b127098d`, `heroku releases:rollback v23` runs the
+  old image's `alembic upgrade head`, cannot find revision `2768b127098d`, and
   the release (or rollback) is refused. Prefer a forward fix. If you really
   must return to the old schema: capture a backup (§5), then from the current
   release run `heroku run alembic downgrade b6419a8ca65a` (this drops the AI
@@ -152,9 +154,12 @@ Caveats, in order of importance:
   Alembic head. Rolling back or restarting restarts the worker; in-flight jobs
   can be interrupted. Qdrant collections and R2 objects are not reverted by a
   Heroku rollback, so reindex under the restored code if the schema/embedding
-  behavior changed. Check `heroku ps` after rollback; queued/unacked Celery
-  messages and rows stuck in `processing` may need the recovery steps in
-  §11.1.
+  behavior changed. `62e5848c987b` adds the `chat_grade` enum value and
+  `2768b127098d` adds the `experientiallabs` provider value; their downgrades
+  delete rows carrying the new value and leave the value in place (Postgres
+  cannot drop an enum value in place). Check `heroku ps` after rollback;
+  queued/unacked Celery messages and rows stuck in
+  `processing` may need the recovery steps in §11.1.
 
 **Frontend.** Cloudflare Pages keeps every successful deployment. In the
 dashboard: Workers & Pages → `majlis-elsaeed` → Deployments → choose the last
@@ -458,7 +463,7 @@ unset new
 Then test one vault key per provider in Admin → Vault. Config changes restart
 both web and worker.
 
-### Provider vault keys (Groq / Gemini / OpenRouter)
+### Provider vault keys (Groq / Gemini / OpenRouter / Experiential Labs)
 
 Provider keys are data, not env vars: add, test, disable and delete them in
 Admin → Vault (`/admin`). They are Fernet-encrypted at rest, shown only by
@@ -477,8 +482,11 @@ procedure:
 
 Production needs an active **Groq** key (Whisper transcription, correction,
 fast chat/mapping and strong chat/exam generation via `GROQ_STRONG_MODEL`) and
-a **Gemini** key (embeddings). OpenRouter keys are only used if you switch
-`RAG_ANSWER_PROVIDER`/`EXAM_GENERATION_PROVIDER` and set the OpenRouter models.
+a **Gemini** key (embeddings). OpenRouter or Experiential Labs keys are only
+used if you switch `RAG_ANSWER_PROVIDER`/`EXAM_GENERATION_PROVIDER` to that
+provider and set its model config (`OPENROUTER_*` or `EXPERIENTIALLABS_*`; the
+Experiential Labs base URL defaults to `https://api.experientiallabs.ai/v1` and
+its model default is `gpt-6-luna`).
 
 ### Qdrant Cloud API key (`QDRANT_API_KEY`)
 
@@ -793,31 +801,69 @@ heroku run --no-tty -a majlis-elsaeed-api -- \
   --questions eval/questions_ar.json --arm b --out /tmp/eval-results.json
 ```
 
-The default question file has 25 Arabic questions (gate requires at least 20
-results, all graded, and a pass rate of at least `RAG_EVAL_PASS_RATE=0.8`).
-Use the default `--arm b` (serving neighbour radius); `--arm a` stamps
-`oneshot-r0-p1` and stays stale/closed relative to serving `oneshot-r1-p1`.
+The eval set covers direct factual, boundary/continuation, colloquial
+phrasing, book↔voice bridge, multi-lesson synthesis and out-of-scope refusal
+cases. The gate requires at least 20 results, all graded, and a pass rate of
+at least `RAG_EVAL_PASS_RATE=0.8`. Structured cases carry `expected_evidence`
+keyed by `lesson_title` + `source_type` + `chunk_index`; update those titles and
+chunk indices to the real course being evaluated (the shipped examples match
+the local reference corpus) or expected-chunk recall reports zero.
+
+Three arms are selectable with `--arm a|b|c`:
+
+- `--arm a` — one-shot radius 0; stamps e.g. `oneshot-r0-p1`.
+- `--arm b` — default; one-shot with the serving neighbour radius, e.g.
+  `oneshot-r1-p1`.
+- `--arm c` — the bounded LangGraph agent, run only through the eval CLI
+  (`shadow` mode; it never changes the serving path while `CHAT_AGENT_MODE`
+  is `off`/`shadow`). It stamps an agent-derived version (`mode="agent"`),
+  so an arm-C run never inherits a ticket-04 gate and, outside `on` mode,
+  cannot open the serving chat gate.
+
+Recorded metrics per arm: human correctness grade (Admin flow), automatic
+citation validity, expected-chunk recall via `CitationOut.chunk_index`,
+refusal precision/recall, CLI-timed p95 latency, and provider calls/tokens
+per answer from the usage log. Use `--arm c` when evaluating the agent:
+
+```bash
+heroku run --no-tty -a majlis-elsaeed-api -- \
+  python scripts/eval_rag.py --course-id <course-uuid> \
+  --admin-email "$(heroku config:get ADMIN_EMAIL -a majlis-elsaeed-api)" \
+  --questions eval/questions_ar.json --arm c --out /tmp/eval-agent.json
+```
+
 The run prints its `run_id` and records pending results in Postgres; `/tmp` in
 the one-off dyno is ephemeral, so the Admin UI is the source for grading.
 The CLI answers sequentially with no pause or retry: on Groq's free tier
-(8,000 TPM per model) all 25 strong-model calls can hit `429` mid-run and
+(8,000 TPM per model) all strong-model calls can hit `429` mid-run and
 abort the script before `record_eval_run`, so no partial run is recorded.
 Use a paid tier, a second vault key, or a paced one-off wrapper (sleep ~18 s
 between questions, retry after the 60 s cooldown) for the live gate; the
 recorded results/admin panel are identical.
 
+**Enabling the agent.** `CHAT_AGENT_MODE=off|shadow|on` (`off` default).
+Arm C ships only if the three-arm eval proves it materially beats arm B on
+continuation and phrasing without a citation-validity regression; otherwise
+close the agent work as not-proven and keep the one-shot pipeline. When it
+wins: record the three-arm results in the ticket, set
+`CHAT_AGENT_MODE=on`, and expect each course to re-pass under the agent
+serving version — existing one-shot gates read stale/closed until re-run and
+re-graded, so announce the per-course re-grade window. `shadow` is
+CLI-only for grading; it never serves traffic.
+
 In `https://majlis.elsaeed.dev/admin` → “بوابة جودة المحادثة الذكية”: select
 the course, read each answer/citations, mark every answer ناجح/راسب, then
 “حفظ الدرجات”. The panel disables saving below 20 results or with any
 ungraded row; a pass opens chat only when `gate.pipeline_version` equals the
-current serving version. Changing `CHAT_EXPAND_RADIUS` or `PROMPT_VERSION`
-closes chat until you run `eval_rag.py --arm b` and regrade. The grading
-itself stays a human step; do not automate it. Eval runs/results/gates cascade
-when the course is deleted.
+current serving version. Changing `CHAT_EXPAND_RADIUS`, `PROMPT_VERSION`, or
+flipping `CHAT_AGENT_MODE` to `on` closes chat until you run the matching eval
+arm (`--arm b` for one-shot, `--arm c` under the agent version when `on`) and
+regrade. The grading itself stays a human step; do not automate it. Eval
+runs/results/gates cascade when the course is deleted.
 
 ### 11.5 AI-feature ship smoke
 
-Prerequisites: release live, `alembic current` = `d0f94fe604bb`, `worker.1:
+Prerequisites: release live, `alembic current` = `2768b127098d`, `worker.1:
 up` and `celery inspect ping` replies, `QDRANT_URL`/`QDRANT_API_KEY` set and
 the §11.2 probe succeeds, `MASTER_ENCRYPTION_KEY` and `GROQ_STRONG_MODEL` set,
 and active tested Groq + Gemini keys in Admin → Vault. Take a backup (§5) and
@@ -917,6 +963,13 @@ grep -E 'app\[(web|worker)\.[0-9]+\].*(ERROR|Traceback|Failed to send|CRITICAL)'
       Qdrant) and the worker indexing job completed (worker reached Qdrant);
       include the §11.2 probe output and worker task success in the ticket
       record.
+- [ ] **Agent shadow check (optional):** when `CHAT_AGENT_MODE=off|shadow`,
+      run `eval_rag.py --arm c` on the probe course; confirm the run is
+      recorded under an agent pipeline version, the serving gate/chat status
+      is unchanged (arm C never opens the one-shot serving gate), and the
+      usage log shows `chat_grade` at the fast model and `generation` at the
+      strong model. Do not flip `CHAT_AGENT_MODE=on` during a smoke unless
+      the three-arm eval has already justified it (§11.4).
 
 ### 11.6 Probe cleanup and baseline proof
 
@@ -928,7 +981,7 @@ keys unless they were smoke-only. Order: targeted Redis keys → probe course �
 probe student (course first; user FKs can restrict deletion) → probe teacher
 invite if one was created → usage/daily counters restore and smoke-only keys
 → Qdrant collection → R2 prefix → verify diffs against baseline.
-`alembic_version` stays 1 and the head stays `d0f94fe604bb`.
+`alembic_version` stays 1 and the head stays `2768b127098d`.
 
 ```bash
 # 1) Targeted Redis cleanup (fill in probe ids captured during the run):

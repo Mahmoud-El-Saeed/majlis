@@ -8,7 +8,7 @@ V1 has no LLM budget: generation via Groq/OpenRouter free tiers, embeddings via 
 
 ## Decision
 
-- Generation: Groq/OpenRouter through the vault rotation (ADR-0003). Embeddings: Gemini through the same vault.
+- Generation: Groq/OpenRouter/Experiential Labs through the vault rotation (ADR-0003). Embeddings: Gemini through the same vault.
 - Provider/model per key is data (DB row), so models can change without code deploys.
 - No provider secret in `.env` or frontend bundles, ever.
 

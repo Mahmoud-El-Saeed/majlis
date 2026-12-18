@@ -9,11 +9,11 @@ rotation, quota and the usage log apply unchanged.
 
 import logging
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -84,11 +84,40 @@ def pipeline_version_for(mode: str, expand_radius: int, prompt_version: str) -> 
     return f"{mode}-r{expand_radius}-{prompt_version}"
 
 
+def agent_pipeline_version() -> str:
+    """The version of the bounded agent pipeline (ticket 07).
+
+    Always derived from config so the eval arm C (``mode="agent"``) can
+    never collide with a serving one-shot version, while a gate passed
+    under the agent version opens serving chat only when
+    ``CHAT_AGENT_MODE=on``.
+    """
+    return pipeline_version_for(
+        "agent", get_settings().CHAT_EXPAND_RADIUS, PROMPT_VERSION
+    )
+
+
 def serving_pipeline_version() -> str:
     """The version of the pipeline serving chat right now."""
-    return pipeline_version_for(
-        "oneshot", get_settings().CHAT_EXPAND_RADIUS, PROMPT_VERSION
-    )
+    settings = get_settings()
+    if settings.CHAT_AGENT_MODE == "on":
+        return agent_pipeline_version()
+    return pipeline_version_for("oneshot", settings.CHAT_EXPAND_RADIUS, PROMPT_VERSION)
+
+
+class ChatGradeOut(BaseModel):
+    """Structured verdict of the agent graph's fused grade/rewrite call.
+
+    The grader sees only server-labelled evidence refs; the query it
+    returns is the only model-authored input to a later search, and the
+    server still owns course/lesson scope and the evidence registry.
+    """
+
+    sufficient: bool
+    needs_neighbors: bool = False
+    neighbor_refs: list[str] = Field(default_factory=list)
+    rewritten_query: str | None = None
+    missing_aspect: str = ""
 
 
 class KnowledgeError(Exception):
@@ -621,16 +650,39 @@ class SourceEntry:
     page_to: int | None
     start_ms: int | None
     text: str
+    # Ticket 07: bridge enrichment needs the source passage/segment ids
+    # carried by indexed payloads; linked entries leave them empty/default.
+    passage_id: uuid.UUID | None = None
+    caption_segment_ids: tuple[uuid.UUID, ...] = ()
 
 
-def _payload_uuid(payload: dict) -> uuid.UUID | None:
-    raw = payload.get("lesson_id")
+def _as_uuid(raw: object) -> uuid.UUID | None:
     if not raw:
         return None
     try:
         return uuid.UUID(str(raw))
     except (ValueError, AttributeError, TypeError):
         return None
+
+
+def _payload_uuid(payload: dict) -> uuid.UUID | None:
+    return _as_uuid(payload.get("lesson_id"))
+
+
+def _payload_uuid_field(payload: dict, key: str) -> uuid.UUID | None:
+    return _as_uuid(payload.get(key))
+
+
+def _payload_uuid_list(payload: dict, key: str) -> tuple[uuid.UUID, ...]:
+    raw = payload.get(key)
+    if not isinstance(raw, list):
+        return ()
+    parsed: list[uuid.UUID] = []
+    for item in raw:
+        value = _as_uuid(item)
+        if value is not None:
+            parsed.append(value)
+    return tuple(parsed)
 
 
 def _payload_int(payload: dict, key: str) -> int | None:
@@ -797,6 +849,10 @@ async def retrieve_evidence(
                 page_to=_payload_int(payload, "pages_to"),
                 start_ms=_payload_int(payload, "start_ms"),
                 text=str(payload.get("text", "")),
+                passage_id=_payload_uuid_field(payload, "passage_id"),
+                caption_segment_ids=_payload_uuid_list(
+                    payload, "caption_segment_ids"
+                ),
             )
         )
     return entries
@@ -814,83 +870,31 @@ def _history_block(history: list[ConversationMessage]) -> str:
     return "\n".join(lines)
 
 
-async def answer_course_question(
-    db: AsyncSession,
-    *,
-    course_id: str,
-    question: str,
-    clients: Mapping[str, ProviderClient],
-    vectors: VectorStore,
-    enforce_gate: bool = True,
-    expand_radius: int | None = None,
-    history: list[ConversationMessage] | None = None,
-) -> AnswerResult:
-    """Embed → retrieve → structured generation → server-built citations.
+def source_block(entry: SourceEntry) -> str:
+    """One labelled evidence block shared by the one-shot and agent prompts."""
+    pages_label = f"صفحات {entry.page_from}" if entry.page_from else "بدون رقم صفحة"
+    return (
+        f"[{entry.ref}] درس «{entry.lesson_title}» "
+        f"({entry.source_type}, {pages_label}):\n{entry.text}"
+    )
 
-    ``history`` (ticket 04 Slice 4C) is bounded prior conversation the
-    chat surface loaded from Postgres; it reaches the prompt as context
-    only — never as citable evidence.
+
+def render_source_blocks(entries: list[SourceEntry]) -> list[str]:
+    return [source_block(entry) for entry in entries]
+
+
+def build_citations(
+    entries: list[SourceEntry], source_refs: Iterable[str]
+) -> list[dict]:
+    """Validate model refs against the registry and build citations.
+
+    Refs the model invented are dropped, and every surviving citation is
+    server-built from the registry (presentation-deduped).
     """
-    settings = get_settings()
-    course = await _course_or_404(db, course_id)
-    if enforce_gate and not await chat_enabled(db, course.id):
-        raise KnowledgeGateClosed("AI chat is not available yet.")
-
-    entries = await retrieve_evidence(
-        db,
-        course=course,
-        question=question,
-        clients=clients,
-        vectors=vectors,
-        expand_radius=(
-            settings.CHAT_EXPAND_RADIUS if expand_radius is None else expand_radius
-        ),
-    )
-    if not entries:
-        return AnswerResult(refused=True, answer=None, citations=[])
-
-    source_blocks: list[str] = []
-    for entry in entries:
-        pages_label = (
-            f"صفحات {entry.page_from}" if entry.page_from else "بدون رقم صفحة"
-        )
-        source_blocks.append(
-            f"[{entry.ref}] درس «{entry.lesson_title}» "
-            f"({entry.source_type}, {pages_label}):\n{entry.text}"
-        )
-    joined = "\n\n".join(source_blocks)
-    prompt = f"{_ANSWER_INSTRUCTIONS}\n\n{joined}\n\n"
-    if history:
-        prompt += f"{_history_block(history)}\n\n"
-    prompt += f"السؤال: {question}"
-
-    provider = LlmProvider(settings.RAG_ANSWER_PROVIDER)
-    model_name = model_for(provider, "strong")
-    call = await call_with_key(
-        db,
-        provider,
-        clients,
-        purpose=LlmPurpose.generation,
-        build_op=lambda key: ProviderOp(
-            kind="chat",
-            model=model_name,
-            text=prompt,
-            max_tokens=settings.CORRECTION_MAX_TOKENS,
-            timeout_sec=settings.RAG_ANSWER_HTTP_TIMEOUT_SEC,
-            temperature=0.0,
-            schema=_AnswerOut,
-        ),
-    )
-    structured = call.result.structured
-    if not isinstance(structured, _AnswerOut) or structured.refused:
-        return AnswerResult(refused=True, answer=None, citations=[])
-
-    # Citations come from the registry only: refs the model invented
-    # are dropped, and every surviving citation is server-built.
     registry = {entry.ref: entry for entry in entries}
     citations: list[dict] = []
     seen: set[tuple[str, int | None, int | None, int | None]] = set()
-    for ref in structured.source_refs:
+    for ref in source_refs:
         entry = registry.get(ref)
         if entry is None:
             continue
@@ -918,6 +922,93 @@ async def answer_course_question(
                 "link": link,
             }
         )
+    return citations
+
+
+async def answer_course_question(
+    db: AsyncSession,
+    *,
+    course_id: str,
+    question: str,
+    clients: Mapping[str, ProviderClient],
+    vectors: VectorStore,
+    enforce_gate: bool = True,
+    expand_radius: int | None = None,
+    history: list[ConversationMessage] | None = None,
+    mode: Literal["oneshot", "agent"] | None = None,
+) -> AnswerResult:
+    """Embed → retrieve → structured generation → server-built citations.
+
+    ``history`` (ticket 04 Slice 4C) is bounded prior conversation the
+    chat surface loaded from Postgres; it reaches the prompt as context
+    only — never as citable evidence. ``mode`` selects pipeline shaping:
+    ``None`` follows deployment config (``CHAT_AGENT_MODE=on`` serves the
+    agent); an explicit ``"agent"`` lets the eval CLI invoke arm C even
+    while ``shadow``/``off`` keeps one-shot serving.
+    """
+    settings = get_settings()
+    resolved_mode = mode
+    if resolved_mode is None:
+        resolved_mode = "agent" if settings.CHAT_AGENT_MODE == "on" else "oneshot"
+    if resolved_mode == "agent":
+        from app.services.chat_agent import answer_with_agent
+
+        return await answer_with_agent(
+            db,
+            course_id=course_id,
+            question=question,
+            clients=clients,
+            vectors=vectors,
+            enforce_gate=enforce_gate,
+            expand_radius=expand_radius,
+            history=history,
+        )
+
+    course = await _course_or_404(db, course_id)
+    if enforce_gate and not await chat_enabled(db, course.id):
+        raise KnowledgeGateClosed("AI chat is not available yet.")
+
+    entries = await retrieve_evidence(
+        db,
+        course=course,
+        question=question,
+        clients=clients,
+        vectors=vectors,
+        expand_radius=(
+            settings.CHAT_EXPAND_RADIUS if expand_radius is None else expand_radius
+        ),
+    )
+    if not entries:
+        return AnswerResult(refused=True, answer=None, citations=[])
+
+    joined = "\n\n".join(render_source_blocks(entries))
+    prompt = f"{_ANSWER_INSTRUCTIONS}\n\n{joined}\n\n"
+    if history:
+        prompt += f"{_history_block(history)}\n\n"
+    prompt += f"السؤال: {question}"
+
+    provider = LlmProvider(settings.RAG_ANSWER_PROVIDER)
+    model_name = model_for(provider, "strong")
+    call = await call_with_key(
+        db,
+        provider,
+        clients,
+        purpose=LlmPurpose.generation,
+        build_op=lambda key: ProviderOp(
+            kind="chat",
+            model=model_name,
+            text=prompt,
+            max_tokens=settings.CORRECTION_MAX_TOKENS,
+            timeout_sec=settings.RAG_ANSWER_HTTP_TIMEOUT_SEC,
+            temperature=0.0,
+            schema=_AnswerOut,
+        ),
+    )
+    structured = call.result.structured
+    if not isinstance(structured, _AnswerOut) or structured.refused:
+        return AnswerResult(refused=True, answer=None, citations=[])
+
+    citations = build_citations(entries, structured.source_refs)
     answer_text = structured.answer.strip()
     if not citations or not answer_text:
         return AnswerResult(refused=True, answer=None, citations=[])
@@ -1000,12 +1091,15 @@ async def run_eval_questions(
     clients: Mapping[str, ProviderClient],
     vectors: VectorStore,
     expand_radius: int | None = None,
+    mode: Literal["oneshot", "agent"] | None = None,
 ) -> list[AnswerResult]:
     """The CLI path: answers every question with the gate bypassed.
 
     ``expand_radius`` selects the eval arm explicitly (0 = arm A,
     serving config = arm B); it is a parameter, never a settings
-    mutation, so arms stay reproducible on one deployment.
+    mutation, so arms stay reproducible on one deployment. ``mode``
+    selects arm C (``"agent"``) explicitly even while deployment config
+    keeps the one-shot pipeline serving.
     """
     results: list[AnswerResult] = []
     for question in questions:
@@ -1018,6 +1112,7 @@ async def run_eval_questions(
                 vectors=vectors,
                 enforce_gate=False,
                 expand_radius=expand_radius,
+                mode=mode,
             )
         )
     return results

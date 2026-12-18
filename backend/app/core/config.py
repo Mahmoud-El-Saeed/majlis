@@ -153,6 +153,11 @@ class Settings(BaseSettings):
     GROQ_STRONG_MODEL: str = ""
     OPENROUTER_FAST_MODEL: str = "stealth/tinsel-alpha"
     OPENROUTER_STRONG_MODEL: str = ""
+    # Experiential Labs exposes an OpenAI-compatible chat endpoint; its base
+    # URL and model names are deployment config like every other provider.
+    EXPERIENTIALLABS_BASE_URL: str = "https://api.experientiallabs.ai/v1"
+    EXPERIENTIALLABS_FAST_MODEL: str = "gpt-6-luna"
+    EXPERIENTIALLABS_STRONG_MODEL: str = "gpt-6-luna"
     GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
     # Ticket 02 follow-up: lesson audio upload-url + confirm/retry, per
     # authenticated user (confirm/retry enqueue billable transcription work).
@@ -189,7 +194,7 @@ class Settings(BaseSettings):
     RAG_MIN_SCORE: float = 0.35
     EMBEDDING_DIMENSIONS: int = 768
     EMBEDDING_HTTP_TIMEOUT_SEC: float = 60.0
-    RAG_ANSWER_PROVIDER: Literal["groq", "openrouter"] = "groq"
+    RAG_ANSWER_PROVIDER: Literal["groq", "openrouter", "experientiallabs"] = "groq"
     RAG_ANSWER_HTTP_TIMEOUT_SEC: float = 120.0
     RAG_EVAL_PASS_RATE: float = 0.8
     PASSAGE_MAX_CHARS: int = 1500
@@ -212,9 +217,23 @@ class Settings(BaseSettings):
     CHAT_HISTORY_TURNS: int = 6
     # Ticket 04 Slice 4C: config cap clamping the sessions-list page size.
     CHAT_SESSIONS_LIST_MAX: int = 200
+    # Ticket 07 (ADR-0022): bounded agentic retrieval behind the eval gate.
+    # off/shadow keep the one-shot pipeline serving; on serves the agent only
+    # after each course re-passes under the agent pipeline version.
+    CHAT_AGENT_MODE: Literal["off", "shadow", "on"] = "off"
+    CHAT_AGENT_MAX_RADIUS: int = 2
+    CHAT_AGENT_MAX_SEARCHES: int = 2
+    CHAT_AGENT_MAX_EXPANSIONS: int = 1
+    CHAT_AGENT_MAX_PROVIDER_CALLS: int = 5
+    CHAT_AGENT_TURN_TIMEOUT_SEC: float = 45.0
+    CHAT_AGENT_GRADE_HTTP_TIMEOUT_SEC: float = 30.0
+    CHAT_AGENT_GENERATE_HTTP_TIMEOUT_SEC: float = 45.0
+    CHAT_AGENT_GRADE_MAX_TOKENS: int = 1024
+    CHAT_AGENT_LINKED_EXPLANATION_MAX_CHARS: int = 4000
+    CHAT_AGENT_RECURSION_LIMIT: int = 12
     # Ticket 05: exam generation runs in the worker. The provider/model/limits
     # are configuration, and the same vault seam owns key rotation + usage log.
-    EXAM_GENERATION_PROVIDER: Literal["groq", "openrouter"] = "groq"
+    EXAM_GENERATION_PROVIDER: Literal["groq", "openrouter", "experientiallabs"] = "groq"
     EXAM_GENERATION_MAX_QUESTIONS: int = 50
     EXAM_GENERATION_MAX_SOURCE_CHARS: int = 40000
     EXAM_GENERATION_MAX_TOKENS: int = 8192

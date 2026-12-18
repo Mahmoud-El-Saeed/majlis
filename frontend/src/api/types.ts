@@ -417,7 +417,7 @@ export type CourseAttachmentOut = {
 
 // Ticket 01: key vault. The backend never sends a decrypted key — only the
 // last four characters of the plaintext, stored at add/rotate time.
-export type LlmProvider = 'groq' | 'openrouter' | 'gemini'
+export type LlmProvider = 'groq' | 'openrouter' | 'gemini' | 'experientiallabs'
 export type LlmOutcome =
   | 'success'
   | 'rate_limited'
@@ -426,7 +426,13 @@ export type LlmOutcome =
   | 'network_error'
   | 'skipped_cooldown'
   | 'skipped_quota'
-export type LlmPurpose = 'test' | 'generation' | 'embedding' | 'transcription' | 'correction'
+export type LlmPurpose =
+  | 'test'
+  | 'generation'
+  | 'embedding'
+  | 'transcription'
+  | 'correction'
+  | 'chat_grade'
 
 export type LlmKeyOut = {
   id: string

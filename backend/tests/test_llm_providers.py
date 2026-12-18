@@ -16,6 +16,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from pydantic import BaseModel
 
 from app.core.llm.providers import (
+    ExperientialLabsClient,
     GeminiClient,
     GroqClient,
     OpenRouterClient,
@@ -24,6 +25,7 @@ from app.core.llm.providers import (
     ProviderPayloadTooLarge,
     ProviderSegment,
     UnsupportedOperation,
+    build_provider_clients,
     redact,
 )
 from app.models.llm_key import LlmCallOutcome
@@ -206,6 +208,36 @@ async def test_openrouter_adapter_reads_usage_from_fake_chat_model() -> None:
     assert result.text == "مرحبا"
     assert result.tokens_in == 5
     assert result.tokens_out == 2
+
+
+async def test_experientiallabs_chat_uses_configured_base_url_and_bearer_key() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return _json_response(_chat_completion("مرحبا"))
+
+    client = ExperientialLabsClient(
+        base_url="https://api.experientiallabs.ai/v1",
+        transport=httpx.MockTransport(handler),
+    )
+    result = await client.call(
+        ProviderOp(kind="chat", model="gpt-6-luna", text="ping"),
+        "xpl_secret1234",
+    )
+
+    assert str(seen[0].url) == "https://api.experientiallabs.ai/v1/chat/completions"
+    assert seen[0].headers["authorization"] == "Bearer xpl_secret1234"
+    assert b"gpt-6-luna" in seen[0].content
+    assert result.text == "مرحبا"
+    assert result.tokens_in == 7
+    assert result.tokens_out == 3
+
+
+async def test_build_provider_clients_includes_experientiallabs() -> None:
+    clients = build_provider_clients()
+    assert set(clients) == {"groq", "openrouter", "gemini", "experientiallabs"}
+    assert isinstance(clients["experientiallabs"], ExperientialLabsClient)
 
 
 async def test_gemini_embed_uses_header_not_query_and_returns_vector() -> None:

@@ -117,6 +117,8 @@ def model_for(provider: LlmProvider, role: ModelRole) -> str:
         (LlmProvider.groq, "strong"): settings.GROQ_STRONG_MODEL,
         (LlmProvider.openrouter, "fast"): settings.OPENROUTER_FAST_MODEL,
         (LlmProvider.openrouter, "strong"): settings.OPENROUTER_STRONG_MODEL,
+        (LlmProvider.experientiallabs, "fast"): settings.EXPERIENTIALLABS_FAST_MODEL,
+        (LlmProvider.experientiallabs, "strong"): settings.EXPERIENTIALLABS_STRONG_MODEL,
         (LlmProvider.gemini, "embedding"): settings.GEMINI_EMBEDDING_MODEL,
     }
     model = models.get((provider, role), "")

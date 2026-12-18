@@ -10,7 +10,7 @@ import { useToast } from '../components/Toast'
 import { detailById, llmOutcomeAr, localizeDetail, str } from '../i18n'
 import { btnPrimary, fieldCls, fieldStyle } from './Auth'
 
-const PROVIDERS: LlmProvider[] = ['groq', 'openrouter', 'gemini']
+const PROVIDERS: LlmProvider[] = ['groq', 'openrouter', 'gemini', 'experientiallabs']
 
 type KeyForm = {
   provider: LlmProvider

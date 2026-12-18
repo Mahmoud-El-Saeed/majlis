@@ -66,6 +66,8 @@ def llm_model_config(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GROQ_STRONG_MODEL", "test-groq-strong")
     monkeypatch.setenv("OPENROUTER_FAST_MODEL", "test-openrouter-fast")
     monkeypatch.setenv("OPENROUTER_STRONG_MODEL", "test-openrouter-strong")
+    monkeypatch.setenv("EXPERIENTIALLABS_FAST_MODEL", "test-experientiallabs-fast")
+    monkeypatch.setenv("EXPERIENTIALLABS_STRONG_MODEL", "test-experientiallabs-strong")
     monkeypatch.setenv("GEMINI_EMBEDDING_MODEL", "test-gemini-embedding")
 
 

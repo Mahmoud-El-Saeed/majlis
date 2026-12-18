@@ -230,6 +230,10 @@ async def _close_chat_model(model: BaseChatModel) -> None:
     if sdk_configuration is not None:
         await _close_client(getattr(sdk_configuration, "async_client", None), "aclose")
         await _close_client(getattr(sdk_configuration, "client", None), "close")
+    # ChatOpenAI keeps the official OpenAI SDK clients on root_client /
+    # root_async_client (its client/async_client are resource facades).
+    await _close_client(getattr(model, "root_async_client", None), "close")
+    await _close_client(getattr(model, "root_client", None), "close")
 
 
 async def _run_chat(
@@ -421,6 +425,51 @@ class OpenRouterClient:
         return await _run_chat(self._chat_model(op, api_key), op, api_key)
 
 
+class ExperientialLabsClient:
+    """OpenAI-compatible chat via LangChain's ChatOpenAI integration."""
+
+    op_kind: Literal["chat", "embed"] = "chat"
+
+    def __init__(
+        self,
+        *,
+        base_url: str | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+        chat_factory: Callable[[ProviderOp, str], BaseChatModel] | None = None,
+    ) -> None:
+        self._base_url = base_url
+        self._transport = transport
+        self._chat_factory = chat_factory
+
+    def _chat_model(self, op: ProviderOp, api_key: str) -> BaseChatModel:
+        if self._chat_factory is not None:
+            return self._chat_factory(op, api_key)
+        from langchain_openai import ChatOpenAI
+
+        from app.core.config import get_settings
+
+        kwargs = _chat_kwargs(
+            op,
+            transport=self._transport,
+            http_key="http_async_client",
+            timeout=op.timeout_sec or None,
+        )
+        return ChatOpenAI(
+            model=op.model,
+            api_key=api_key,
+            base_url=self._base_url or get_settings().EXPERIENTIALLABS_BASE_URL,
+            max_retries=0,
+            **kwargs,
+        )
+
+    async def call(self, op: ProviderOp, api_key: str) -> ProviderResult:
+        if op.kind != "chat":
+            raise UnsupportedOperation(
+                f"Experiential Labs cannot handle {op.kind}."
+            )
+        return await _run_chat(self._chat_model(op, api_key), op, api_key)
+
+
 class GeminiClient:
     """Gemini embeddings via the native google-genai SDK (ADR-0020)."""
 
@@ -481,4 +530,5 @@ def build_provider_clients(
         "groq": GroqClient(transport=transport),
         "openrouter": OpenRouterClient(transport=transport),
         "gemini": GeminiClient(transport=transport),
+        "experientiallabs": ExperientialLabsClient(transport=transport),
     }
