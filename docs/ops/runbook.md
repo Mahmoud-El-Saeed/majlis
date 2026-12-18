@@ -1,12 +1,14 @@
 # Production operator runbook
 
-Scope: Heroku app `majlis-elsaeed-api` (eu, container stack), Heroku Postgres
+Scope: Heroku app `majlis-elsaeed-api` (eu, container stack) running `web`
+and `worker` dynos from the same image, Heroku Postgres
 `postgresql-fluffy-87504` (`DATABASE_URL`, essential-0), Heroku Key-Value Store
-(`REDIS_URL`, mini), R2 bucket `majlis`, and the SPA at
-`https://majlis.elsaeed.dev` (Cloudflare Pages, ADR-0013). This file covers
-deploy, rollback, bootstrap, backups, restore, rotation, scaling and the ship
-smoke; the architecture is in `docs/architecture.md` and the decisions in
-`docs/adr/`.
+(`REDIS_URL`, mini; app cache/limits and Celery broker/result backend), Qdrant
+Cloud (`QDRANT_URL` + `QDRANT_API_KEY`, ADR-0017), R2 bucket `majlis`, and the
+SPA at `https://majlis.elsaeed.dev` (Cloudflare Pages, ADR-0013). This file
+covers deploy, rollback, bootstrap, backups, restore, rotation, scaling, the
+core ship smoke (§10) and the AI pipeline operations/smoke (§11); the
+architecture is in `docs/architecture.md` and the decisions in `docs/adr/`.
 
 Never commit secrets or database dumps. All commands below are run by an
 operator with Heroku access to the app. Use `-a majlis-elsaeed-api` on every
@@ -25,10 +27,26 @@ heroku logs --tail -a majlis-elsaeed-api
 Config vars: `APP_ENV=prod`, `FRONTEND_URL`, `CORS_ORIGINS`,
 `RATE_LIMIT_CLIENT_IP_SOURCE=xff_rightmost`, `DATABASE_SSL_REQUIRED=1`,
 `REDIS_SSL_CERT_REQS=none`, `S3_*`, `SECRET_KEY`, `MASTER_ENCRYPTION_KEY`,
-`ADMIN_EMAIL`, `ADMIN_PASSWORD` and `SMTP_*` (see §7). `DATABASE_URL` and `REDIS_URL` are
-attached by Heroku. Config changes restart the web dyno; a release command
-(`alembic upgrade head`) runs first, and a failing release keeps the previous
-version live.
+`ADMIN_EMAIL`, `ADMIN_PASSWORD`, `SMTP_*` (see §7), the AI pipeline vars
+`QDRANT_URL`, `QDRANT_API_KEY` (infra secrets, not vault keys),
+`GROQ_STRONG_MODEL`, and the model/limit vars from `backend/app/core/config.py`
+(`GROQ_FAST_MODEL`, `OPENROUTER_FAST_MODEL`, `OPENROUTER_STRONG_MODEL`,
+`GEMINI_EMBEDDING_MODEL`, `TRANSCRIBE_*`, `CORRECTION_*`, `RAG_*`, `CHAT_*`,
+`EXAM_GENERATION_*`). `DATABASE_URL` and `REDIS_URL` are attached by Heroku.
+Provider API keys (Groq, Gemini, optional OpenRouter) live only in the
+encrypted vault (Admin → Vault), never in config vars or the repo.
+`MASTER_ENCRYPTION_KEY` is generated as a Fernet key and is the only
+provider-related env secret:
+
+```bash
+# Generate a fresh key (first-time setup only; see §7 for rotation).
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Config changes restart both the web and worker dynos, interrupting any
+in-flight Celery job; a release command (`alembic upgrade head`) runs first,
+and a failing release keeps the previous version live. Both `web` and `worker`
+share the same config vars and image.
 
 **Secret hygiene:** `heroku releases:info` prints the release's config vars,
 including secret values, to the terminal. Do not paste its raw output into
@@ -40,20 +58,34 @@ tickets or chat. Use a filtered form instead:
 There are two independent deploy paths; one does not trigger the other.
 `main` is the only environment — there are no previews (ADR-0013).
 
-**Backend (API → Heroku).** Push the commit to the `heroku` remote. Heroku
-builds `backend/Dockerfile`, creates a release, and runs `alembic upgrade head`
-in a fresh one-off dyno before booting any web dyno. A non-zero release exits
-and the previous release keeps serving.
+**Backend (API + worker → Heroku).** Push the commit to the `heroku` remote.
+Heroku builds one `backend/Dockerfile` image for both `web` and `worker`,
+creates a release, and runs `alembic upgrade head` in a fresh one-off dyno
+before booting any web dyno. A non-zero release exits and the previous release
+keeps serving. The worker is a separate process type; scaling is per app, not
+per push: on a fresh app or after a release that first adds `worker`, scale it
+once. Later releases restart an already-running worker.
 
 ```bash
 git status --short
+heroku pg:backups:capture -a majlis-elsaeed-api   # before risky AI migrations
 git push heroku main
 heroku releases | head -5
 heroku releases:info vNN --json | jq '{version, status, description, eligible_for_rollback}'
 heroku releases:output vNN                  # release-phase output (migrations)
+heroku ps -a majlis-elsaeed-api
+heroku ps:scale worker=1 -a majlis-elsaeed-api      # first time / after adding worker
+heroku run --no-tty -a majlis-elsaeed-api -- celery -A app.worker.celery_app:celery_app inspect ping
+heroku logs --tail --no-color -a majlis-elsaeed-api   # watch both web and worker
 curl -s -o /dev/null -w '%{http_code}\n' https://api.majlis.elsaeed.dev/health   # 200
 curl -s -o /dev/null -w '%{http_code}\n' https://majlis.elsaeed.dev/             # 200
 ```
+
+The current Alembic head is `d0f94fe604bb` (`heroku run alembic current` must
+match `alembic heads` in the deployed image). The worker uses the same
+`REDIS_URL` as broker/result backend and the same Postgres/Qdrant/R2/vault
+config as `web`; it has no HTTP health endpoint, so verify it with
+`heroku ps` (`worker.1: up`), `celery inspect ping`, and worker log lines.
 
 **Frontend (SPA → Cloudflare Pages).** Pushing to `origin/main` starts
 `.github/workflows/pages-deploy.yml`. It runs lint, tests and
@@ -104,6 +136,25 @@ Caveats, in order of importance:
   `SMTP_*` vars) to v21 would also drop the mail configuration and break
   verification/reset/invite email. Re-apply the config after such a rollback,
   or simply fix forward.
+- **AI boundary (v24 onward):** the pre-AI code (`1e19831`, release v23 and
+  earlier) has no `worker` process type, no ffmpeg in its image and no AI
+  migrations. After
+  the database reaches `d0f94fe604bb`, `heroku releases:rollback v23` runs the
+  old image's `alembic upgrade head`, cannot find revision `d0f94fe604bb`, and
+  the release (or rollback) is refused. Prefer a forward fix. If you really
+  must return to the old schema: capture a backup (§5), then from the current
+  release run `heroku run alembic downgrade b6419a8ca65a` (this drops the AI
+  tables/columns: vault, usage log, captions, book passages/links, eval/gate,
+  chat sessions/history, exam generations, and reverts `exams.status`), then
+  roll back/deploy the old slug and re-scale `worker=0`. Downgrading is
+  destructive; restoring a backup into a compatible database is equivalent.
+- **Within the AI releases:** the rollback target must still contain the live
+  Alembic head. Rolling back or restarting restarts the worker; in-flight jobs
+  can be interrupted. Qdrant collections and R2 objects are not reverted by a
+  Heroku rollback, so reindex under the restored code if the schema/embedding
+  behavior changed. Check `heroku ps` after rollback; queued/unacked Celery
+  messages and rows stuck in `processing` may need the recovery steps in
+  §11.1.
 
 **Frontend.** Cloudflare Pages keeps every successful deployment. In the
 dashboard: Workers & Pages → `majlis-elsaeed` → Deployments → choose the last
@@ -370,6 +421,87 @@ credential — and previously sent links stay valid. A provider outage returns
 502 on signup/invite with nothing persisted, logs the cause server-side, and
 still returns the usual vague 200 on password-reset requests.
 
+### Vault master key (`MASTER_ENCRYPTION_KEY`)
+
+The vault uses Fernet with comma-separated master keys: the **first** key
+encrypts new rows and **every** key decrypts existing rows. Losing every key
+that can decrypt `llm_api_keys.encrypted_key` makes provider keys
+unrecoverable; take a backup first. Rotate without downtime by prepending a
+new key, then re-encrypting rows before dropping the old key:
+
+```bash
+new=$(python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+old=$(heroku config:get MASTER_ENCRYPTION_KEY -a majlis-elsaeed-api)
+heroku config:set MASTER_ENCRYPTION_KEY="$new,$old" -a majlis-elsaeed-api
+unset old
+# Verify decrypt + rewrite every vault row under the first key:
+cat <<'PY' | heroku run --no-tty -- python -
+import asyncio
+from sqlalchemy import select
+from app.core.database import AsyncSessionLocal
+from app.core.llm.crypto import decrypt_key, encrypt_key
+from app.models.llm_key import LlmApiKey
+async def main():
+    async with AsyncSessionLocal() as db:
+        rows = (await db.execute(select(LlmApiKey))).scalars().all()
+        for row in rows:
+            row.encrypted_key = encrypt_key(decrypt_key(row.encrypted_key))
+        await db.commit()
+        print("reencrypted", len(rows))
+asyncio.run(main())
+PY
+# Only after the re-encrypt succeeds, remove the old key:
+heroku config:set MASTER_ENCRYPTION_KEY="$new" -a majlis-elsaeed-api
+unset new
+```
+
+Then test one vault key per provider in Admin → Vault. Config changes restart
+both web and worker.
+
+### Provider vault keys (Groq / Gemini / OpenRouter)
+
+Provider keys are data, not env vars: add, test, disable and delete them in
+Admin → Vault (`/admin`). They are Fernet-encrypted at rest, shown only by
+their last four characters, selected least-recently-used with weight as a
+tie-break, and every attempt/skip is written to `llm_usage_log`. Rotation
+procedure:
+
+1. Create a new provider key in the provider dashboard.
+2. Add it in Admin → Vault with the same provider (and weight/quota), press
+   **Test** (a real call through the same vault path; tests the fast/embedding
+   model, not the strong chat model).
+3. Keep the old key active until the next real call succeeds, then disable or
+   delete it. No deploy or config change is needed; a 429/5xx/network error
+   puts a key in cooldown automatically, and a 4xx key error disables the row
+   until reviewed. All runs also log to the admin usage log.
+
+Production needs an active **Groq** key (Whisper transcription, correction,
+fast chat/mapping and strong chat/exam generation via `GROQ_STRONG_MODEL`) and
+a **Gemini** key (embeddings). OpenRouter keys are only used if you switch
+`RAG_ANSWER_PROVIDER`/`EXAM_GENERATION_PROVIDER` and set the OpenRouter models.
+
+### Qdrant Cloud API key (`QDRANT_API_KEY`)
+
+`QDRANT_URL` (must be `https://…` for Qdrant Cloud) and `QDRANT_API_KEY` are
+infrastructure secrets in Heroku config vars; they are **not** LLM vault keys
+and never go in the frontend or repo. Both web and worker read them from the
+same app config. Set or rotate from an operator shell without echoing the
+value (or read it in a shell variable from your password manager):
+
+```bash
+heroku config:set QDRANT_URL='https://<cluster>.qdrant.io:6333' \
+  QDRANT_API_KEY="$qdrant_api_key" -a majlis-elsaeed-api
+unset qdrant_api_key
+```
+
+Rotation: create a new key in the Qdrant Cloud dashboard **first**, set it in
+Heroku config (restarts web + worker; avoid during an in-flight job), run the
+reachability probe in §11.2 and a real indexing/ask, then revoke the old key in
+Qdrant Cloud and check worker logs for `qdrant`/`indexing_failed`. Changing
+`QDRANT_URL`/key does not migrate existing collections; the free tier caps
+storage, and `EMBEDDING_DIMENSIONS` must match the collection vector size.
+Never run `heroku releases:info` raw just to read config (it prints secrets).
+
 ### Admin password
 
 See §4. Config alone does not change it; apply the one-off hash update.
@@ -379,15 +511,24 @@ It does not invalidate sessions — rotate `SECRET_KEY` as well for a compromise
 
 ```bash
 heroku ps:scale web=1                 # 0 stops the API (and the boot seed)
-heroku ps:resize web=basic            # current production size
+heroku ps:scale worker=1              # Celery worker; 0 pauses all AI jobs
+heroku ps:resize web=basic
+heroku ps:resize worker=basic         # current production size
+heroku ps:restart worker.1
 heroku maintenance:on / heroku maintenance:off
 heroku ps -a majlis-elsaeed-api
+heroku logs --tail --no-color -a majlis-elsaeed-api -d worker
 ```
 
-Each dyno opens a pool of 4 + 2 overflow connections; essential-0 caps the
-database at 20, including the release and one-off dynos. Scaling to multiple
-web dynos multiplies that budget — check with `heroku pg:info` before doing
-so. Migrations run once in the release phase, not in web dynos.
+The worker runs one Celery process per dyno (`--concurrency=1`); audio chunks
+are temporary local files, so keep one worker dyno per filesystem unless you
+have verified the temp-dir/claim behavior. Each dyno opens a pool of 4 + 2
+overflow connections; essential-0 caps the database at 20, including the
+release and one-off dynos. With `web=1` and `worker=1` that is 12; scaling
+either multiplies the budget — check with `heroku pg:info` before doing so.
+Migrations run once in the release phase, not in web dynos. Scaling
+`worker=0` does not fail queued jobs, but rows stay `processing` until a worker
+returns; see §11.1 for stuck-job checks.
 
 ## 9. One-off command cheat sheet
 
@@ -404,8 +545,14 @@ so. Migrations run once in the release phase, not in web dynos.
 | Capture backup | `heroku pg:backups:capture` |
 | Check backups | `heroku pg:backups` / `heroku pg:backups:schedules` |
 | Restore drill | `heroku pg:backups:restore bNNN RESTORE_URL --confirm majlis-elsaeed-api` |
-| Scale / freeze | `heroku ps:scale web=1` / `heroku maintenance:on` |
-| Ship smoke | §10, then delete every probe row and R2 object |
+| Scale / freeze | `heroku ps:scale web=1 worker=1` / `heroku maintenance:on` |
+| Worker health | `heroku ps` + `celery -A app.worker.celery_app:celery_app inspect ping` |
+| Worker logs | `heroku logs --tail --no-color -a majlis-elsaeed-api -d worker` |
+| Qdrant reachability | one-off probe in §11.2 |
+| Quality gate eval | `heroku run --no-tty -- python scripts/eval_rag.py --course-id … --admin-email … --arm b` (§11.4), then grade in Admin |
+| Transcription retry | failed lesson → “إعادة التفريغ” in `CaptionEditor`, or `POST /lessons/{id}/transcription/retry` (§11.3) |
+| Core ship smoke | §10, then delete every probe row and R2 object |
+| AI pipeline smoke | §11.5–§11.6, then restore baseline counts, Qdrant, R2 and Redis |
 
 ## 10. Ship smoke (ticket 29)
 
@@ -441,13 +588,18 @@ switch roles by logging out and back in rather than using two tabs:
       alias:** submit an attempt. **Teacher/admin account:** grade the essay
       and publish the results. **Student alias:** confirm the grade is visible.
 - [ ] No `H12`, `H13`, `H15` or `H18` lines, no `status=5xx` router lines, and
-      no app `ERROR`/`Traceback`/`Failed to send` lines in the captured log:
+      no app `ERROR`/`Traceback`/`Failed to send` lines in the captured log
+      (both `web` and `worker` dynos):
 
 ```bash
 grep -E 'H12|H13|H15|H18' /tmp/opencode/smoke-heroku.log                       # empty
 grep -E 'status=5[0-9][0-9]' /tmp/opencode/smoke-heroku.log                    # empty
-grep -E 'app\[web\.[0-9]+\].*(ERROR|Traceback|Failed to send)' /tmp/opencode/smoke-heroku.log  # empty
+grep -E 'app\[(web|worker)\.[0-9]+\].*(ERROR|Traceback|Failed to send|CRITICAL)' /tmp/opencode/smoke-heroku.log  # empty
 ```
+
+For an AI-pipeline release, also complete the AI smoke in §11.5 and cleanup
+in §11.6; the intentional transcription-failure retry check in §11.3 emits
+expected worker error lines and should run outside the clean log window.
 
 - [ ] Uploads and playback are browser-to-R2. In the browser network capture,
       the media `PUT`/`GET` go to `*.r2.cloudflarestorage.com`, playback `GET`
@@ -458,7 +610,432 @@ grep -E 'app\[web\.[0-9]+\].*(ERROR|Traceback|Failed to send)' /tmp/opencode/smo
       enrollments and codes), the probe user, and the R2 object; confirm the
       table counts and `courses/` keys match the pre-run baseline.
 
-## 11. Drill log
+## 11. AI pipeline operations and smoke (ticket 06)
+
+This section covers the Celery worker, Qdrant Cloud, transcription retry, the
+manual RAG quality gate, the AI-feature ship smoke and probe cleanup. Read
+§1–§3, §7 and §8 first.
+
+### 11.1 Worker operations and stuck jobs
+
+Celery `worker` uses the same image and config as `web`; `REDIS_URL` is both
+broker and result backend (`acks_late`, prefetch 1, concurrency 1). Task names:
+`transcription.run`, `knowledge.map_book_passages`, `knowledge.index_lesson`,
+`exams.generate`. Durable job state is in Postgres, not Celery:
+
+| Task | Visible status | UI action |
+| --- | --- | --- |
+| `transcription.run` | `lessons.transcription_status/error/job_id` | failed → “إعادة التفريغ” (`POST /lessons/{id}/transcription/retry`) |
+| `knowledge.map_book_passages` | `lessons.passage_status/error` | “تقسيم نص الكتاب” / “إعادة التقسيم” |
+| `knowledge.index_lesson` | `lessons.index_status/error` | `POST /courses/{id}/knowledge/reindex` (no button in the SPA) |
+| `exams.generate` | `exam_generations.status/error` | regenerate in the generation modal |
+
+Check health from an operator shell (all dynos share the app image/config):
+
+```bash
+heroku ps -a majlis-elsaeed-api
+heroku ps:scale worker=1 -a majlis-elsaeed-api
+heroku run --no-tty -a majlis-elsaeed-api -- \
+  celery -A app.worker.celery_app:celery_app inspect ping
+heroku run --no-tty -a majlis-elsaeed-api -- \
+  celery -A app.worker.celery_app:celery_app inspect active reserved
+heroku logs --tail --no-color -a majlis-elsaeed-api -d worker
+```
+
+Tasks have `max_retries=0`; expected failures are persisted and logged with
+`logger.exception`. There is no global job-list page; the UI shows per-lesson
+and per-generation status. `LessonManage` does not poll transcription status,
+so refresh after uploading; `BookPassageEditor` and the generation modal poll.
+A row stuck in `processing` is not retryable from the UI until it is reset.
+First confirm the worker is up and inspect `active reserved`; then detect stuck
+rows (read-only):
+
+```bash
+cat <<'PY' | heroku run --no-tty -a majlis-elsaeed-api -- python -
+import asyncio
+from sqlalchemy import text
+from app.core.database import AsyncSessionLocal
+async def main():
+    async with AsyncSessionLocal() as db:
+        rows = (await db.execute(text("""
+            select id, course_id, transcription_status, transcription_job_id,
+                   transcription_error, passage_status, index_status
+            from lessons
+            where transcription_status = 'processing'
+               or passage_status = 'processing'
+               or index_status = 'processing'
+        """))).all()
+        for r in rows:
+            print(tuple(r))
+        gens = (await db.execute(text("""
+            select id, course_id, status, job_id
+            from exam_generations where status = 'processing'
+        """))).all()
+        for r in gens:
+            print("generation", tuple(r))
+asyncio.run(main())
+PY
+```
+
+Only after confirming no active/reserved task exists: reset a stuck
+transcription row to `failed` with the captured job-id guard, then click
+“إعادة التفريغ” (mints a fresh job id and re-enqueues):
+
+```bash
+cat <<'PY' | heroku run --no-tty -a majlis-elsaeed-api -- python -
+import asyncio
+from sqlalchemy import text
+from app.core.database import AsyncSessionLocal
+LESSON_ID = "PASTE_LESSON_UUID"
+JOB_ID = "PASTE_TRANSCRIPTION_JOB_UUID"
+async def main():
+    async with AsyncSessionLocal() as db:
+        async with db.begin():
+            out = await db.execute(text("""
+                update lessons
+                   set transcription_status = 'failed',
+                       transcription_error = 'transcription_failed'
+                 where id = cast(:id as uuid)
+                   and transcription_status = 'processing'
+                   and transcription_job_id = cast(:job as uuid)
+            """), {"id": LESSON_ID, "job": JOB_ID})
+            print("reset_rows=", out.rowcount)
+asyncio.run(main())
+PY
+```
+
+For a stuck `index_status`, `POST /courses/{id}/knowledge/reindex` is the
+retry path (queues every lesson again). For a stuck generation, reset only the
+row after checking no active task, then start a new generation from the UI;
+re-publishing the same `exams.generate` job is safe only while the original
+job-id guard still matches. Kombu's Redis visibility timeout is 3600 seconds,
+so a hard-killed worker can delay redelivery for up to an hour; a graceful
+restart may interrupt in-flight work.
+
+### 11.2 Qdrant Cloud reachability and key handling
+
+Collections are `course_<course_uuid_hex>` (UUID without dashes), one per
+course, COSINE vectors of `EMBEDDING_DIMENSIONS` (default 768), with payload
+indexes `lesson_id`, `source_type` and `chunk_index`. `QDRANT_URL` must be
+`https://…` and `QDRANT_API_KEY` is an infra secret in Heroku config (see §7);
+both web and worker read them. Verify reachability from a one-off dyno (same
+config/image as web and worker) without printing the key or URL credentials:
+
+```bash
+cat <<'PY' | heroku run --no-tty -a majlis-elsaeed-api -- python -
+import asyncio
+from app.core.config import get_settings
+from qdrant_client import AsyncQdrantClient
+
+async def main():
+    s = get_settings()
+    client = AsyncQdrantClient(url=s.QDRANT_URL, api_key=s.QDRANT_API_KEY or None, timeout=5)
+    try:
+        cols = await client.get_collections()
+        print("qdrant_reachable=true collections=%d names=%s" % (
+            len(cols.collections), sorted(c.name for c in cols.collections)))
+    finally:
+        await client.close()
+
+asyncio.run(main())
+PY
+```
+
+API reachability is proven by an eval answer or chat ask completing; worker
+reachability is proven by `knowledge.index_lesson` completing (worker log +
+`lessons.index_status=ready` + points in the collection). Missing collection
+is treated as empty by the app, but an unreachable Qdrant/API-key error in the
+ask path currently surfaces as a 500 — preflight before the smoke.
+
+### 11.3 Transcription failure and retry
+
+A failed transcription shows a localized Arabic detail on the lesson
+(`transcription_failed`, `transcription_quota_exceeded` or
+`audio_chunk_too_large`) and a retry button for the owner/admin: either
+`CaptionEditor` on `/teach/courses/:id/lessons/:lessonId` or the lesson page
+for `can_manage` users. The button calls
+`POST /api/v1/lessons/{id}/transcription/retry`; retry returns 409 when there
+is no audio, when status is `processing`, or when it is already `ready`. Raw
+provider diagnostics stay in logs/admin only.
+
+To prove the failure/retry path on production, run this check **outside the
+clean smoke log window** (the expected failure emits a worker `ERROR` and
+traceback):
+
+1. Confirm a working Groq key is active and tested in Admin → Vault.
+2. Temporarily disable all active Groq keys (or create a second probe lesson
+   after disabling them), confirm/upload a small audio file, and wait for the
+   lesson's `transcription_status=failed`; verify the Arabic error and
+   “إعادة التفريغ” button render. With no active key the detail is
+   `transcription_quota_exceeded`; a bad key yields `transcription_failed` and
+   disables that key on a 4xx.
+3. Re-enable the Groq key, click “إعادة التفريغ”, and verify the status moves
+   to `processing` then `ready` with captions. Record the expected failure
+   lines separately; keep the clean journey window free of them.
+
+If the job fails at enqueue time, `storage._start_transcription` marks the
+lesson `failed` (`transcription_failed`) and logs the exception. If the worker
+is down, the row stays `processing`; use §11.1 after confirming the worker.
+
+### 11.4 Manual quality gate
+
+Chat is closed (409) until an admin has graded an eval run and recorded a pass
+for the **serving pipeline version**. Prerequisites: transcription ready,
+book passages split and Explanation links reviewed/saved (unreviewed passages
+never enter Qdrant), indexing complete (`lessons.index_status=ready`), active
+Groq strong + Gemini vault keys, and reachable Qdrant. The eval CLI and its
+question fixture are in the image; run from a one-off dyno:
+
+```bash
+heroku run --no-tty -a majlis-elsaeed-api -- \
+  python scripts/eval_rag.py --course-id <course-uuid> \
+  --admin-email "$(heroku config:get ADMIN_EMAIL -a majlis-elsaeed-api)" \
+  --questions eval/questions_ar.json --arm b --out /tmp/eval-results.json
+```
+
+The default question file has 25 Arabic questions (gate requires at least 20
+results, all graded, and a pass rate of at least `RAG_EVAL_PASS_RATE=0.8`).
+Use the default `--arm b` (serving neighbour radius); `--arm a` stamps
+`oneshot-r0-p1` and stays stale/closed relative to serving `oneshot-r1-p1`.
+The run prints its `run_id` and records pending results in Postgres; `/tmp` in
+the one-off dyno is ephemeral, so the Admin UI is the source for grading.
+
+In `https://majlis.elsaeed.dev/admin` → “بوابة جودة المحادثة الذكية”: select
+the course, read each answer/citations, mark every answer ناجح/راسب, then
+“حفظ الدرجات”. The panel disables saving below 20 results or with any
+ungraded row; a pass opens chat only when `gate.pipeline_version` equals the
+current serving version. Changing `CHAT_EXPAND_RADIUS` or `PROMPT_VERSION`
+closes chat until you run `eval_rag.py --arm b` and regrade. The grading
+itself stays a human step; do not automate it. Eval runs/results/gates cascade
+when the course is deleted.
+
+### 11.5 AI-feature ship smoke
+
+Prerequisites: release live, `alembic current` = `d0f94fe604bb`, `worker.1:
+up` and `celery inspect ping` replies, `QDRANT_URL`/`QDRANT_API_KEY` set and
+the §11.2 probe succeeds, `MASTER_ENCRYPTION_KEY` and `GROQ_STRONG_MODEL` set,
+and active tested Groq + Gemini keys in Admin → Vault. Take a backup (§5) and
+capture the baseline **after** provisioning persistent keys, in a quiet
+window, right before the journey:
+
+- `count_tables "" > /tmp/opencode/ai-pre-counts.json` (now 27 public tables
+  including `alembic_version`).
+- Qdrant collection list via the probe in §11.2 saved to
+  `/tmp/opencode/ai-pre-qdrant.txt`.
+- R2 `courses/` key list via the one-off in §11.6 (before any probe upload).
+- `llm_api_keys` id/count, `llm_usage_log` count and `llm_key_daily_usage`
+  rows if production keys pre-exist (the cleanup script in §11.6 restores
+  them):
+
+```bash
+cat <<'PY' | heroku run --no-tty -a majlis-elsaeed-api -- python - > /tmp/opencode/ai-pre-usage.json
+import asyncio, json
+from sqlalchemy import text
+from app.core.database import AsyncSessionLocal
+async def main():
+    async with AsyncSessionLocal() as db:
+        daily = (await db.execute(text(
+            "select key_id::text, day::text, attempted "
+            "from llm_key_daily_usage order by key_id, day"
+        ))).all()
+        counts = {}
+        for table in ("llm_api_keys", "llm_usage_log"):
+            counts[table] = await db.scalar(text(f"select count(*) from {table}"))
+        print(json.dumps({"daily": [list(r) for r in daily], "counts": counts}))
+asyncio.run(main())
+PY
+```
+
+  Record `SMOKE_START=$(date -u +%FT%TZ)` just before the journey.
+
+Run the failure/retry check (§11.3) first, then start a clean log tail with
+UTC markers as in §10 (`heroku logs --tail --no-color -a majlis-elsaeed-api`
+captures web and worker) and complete the full journey:
+
+- [ ] **Probe student:** sign up with a throwaway readable alias, open the
+      activation link from `Majlis <no-reply@majlis.elsaeed.dev>`, log in.
+      (If the operator cannot read the inbox, a one-off can mint the same
+      verify JWT with `create_verification_token(str(user.id))`; email sending
+      itself was already proven in ticket 29.)
+- [ ] **Admin/teacher:** confirm Groq and Gemini keys are active/tested in
+      Admin → Vault; create a course and a lesson; paste non-empty Transcript
+      (book) with page numbers; upload audio through the browser (presigned
+      PUT directly to R2) and confirm; wait for `transcription_status=ready`,
+      captions visible/editable, and media playback works. Optionally edit a
+      caption segment and confirm students see the edit immediately (cache
+      invalidation).
+- [ ] **Admin/teacher:** split the book text into Book passages, review/edit
+      the proposed Explanation links and save; confirm indexing finishes
+      (`index_status=ready`) and the Qdrant collection contains points. If
+      needed, call `POST /api/v1/courses/{id}/knowledge/reindex`.
+- [ ] **Admin:** run the quality gate (§11.4), grade all 25 answers in
+      `/admin`, and confirm the effective gate status is passed (chat open).
+- [ ] **Enrollment:** teacher issues a join code; probe student joins; teacher
+      approves.
+- [ ] **Probe student:** ask a question answerable from the lesson in chat;
+      verify the grounded answer cites lesson title, page and timestamp; click
+      the citation and confirm playback starts at that timestamp with caption
+      sync. Ask an out-of-scope question and confirm the clear Arabic refusal.
+- [ ] **Admin/teacher:** generate a draft exam (MCQ/True-False/essay, default
+      Arabic) in the generation modal; wait for `ready`; review/edit a
+      question; publish the draft. If you want to exercise manual result
+      publish, set the exam's show-result mode to `after_publish` before the
+      attempt (generated exams default to `immediate`, and `POST
+      /exams/{id}/publish` returns 400 for immediate exams).
+- [ ] **Probe student:** confirm the generated exam appears as an ordinary
+      published exam (no AI label), sit and submit it. **Admin/teacher:** grade
+      the essay, publish results (`after_publish` exam), and confirm the
+      student's grade is visible.
+- [ ] **Log gate:** bounded by the `date -u` markers and the captured tail's
+      first/last lines — zero `H12`/`H13`/`H15`/`H18`, zero `status=5xx`
+      router lines, zero `ERROR`/`Traceback`/`CRITICAL`/`Failed to send` lines
+      for `web` and `worker` (excluding the intentional §11.3 failure window):
+
+```bash
+date -u '+smoke start %FT%TZ' | tee -a /tmp/opencode/smoke-markers.txt
+heroku logs --tail --no-color -a majlis-elsaeed-api > /tmp/opencode/ai-smoke-heroku.log 2>&1 &
+# ... journey ...
+kill %1
+date -u '+smoke end %FT%TZ' | tee -a /tmp/opencode/smoke-markers.txt
+head -1 /tmp/opencode/ai-smoke-heroku.log; tail -1 /tmp/opencode/ai-smoke-heroku.log
+grep -E 'H12|H13|H15|H18' /tmp/opencode/ai-smoke-heroku.log                       # empty
+grep -E 'status=5[0-9][0-9]' /tmp/opencode/ai-smoke-heroku.log                    # empty
+grep -E 'app\[(web|worker)\.[0-9]+\].*(ERROR|Traceback|Failed to send|CRITICAL)' /tmp/opencode/ai-smoke-heroku.log  # empty
+```
+
+- [ ] **Direct-to-R2:** browser network capture shows media `PUT`/`GET`
+      to `*.r2.cloudflarestorage.com` (playback `206` with `Content-Range`),
+      only small JSON API calls (`/upload-url`, `/confirm`, `/play`), and
+      Heroku router `bytes=` stays in the low kilobytes.
+- [ ] **Qdrant from both surfaces:** API ask/eval succeeded (API reached
+      Qdrant) and the worker indexing job completed (worker reached Qdrant);
+      include the §11.2 probe output and worker task success in the ticket
+      record.
+
+### 11.6 Probe cleanup and baseline proof
+
+Stop or wait for worker jobs to be idle (`celery inspect active reserved`),
+then clean only the probe identifiers. Never use Redis `FLUSHDB`, delete
+bucket-wide R2, or delete production vault keys unless they were smoke-only.
+Order: targeted Redis keys → probe course → probe student (course first; user
+FKs can restrict deletion) → probe teacher invite if one was created →
+usage/daily counters restore → Qdrant collection → R2 prefix → verify diffs
+against baseline. `alembic_version` stays 1 and the head stays
+`d0f94fe604bb`.
+
+```bash
+# 1) Targeted Redis cleanup (fill in probe ids captured during the run):
+cat <<'PY' | heroku run --no-tty -a majlis-elsaeed-api -- python -
+import asyncio
+from app.core.rate_limit import get_redis
+COURSE_ID = "PASTE_PROBE_COURSE_UUID"
+LESSON_IDS = ["PASTE_PROBE_LESSON_UUID"]
+async def main():
+    r = get_redis()
+    patterns = [f"mj:chat:v2:{COURSE_ID}:*"] + [f"mj:captions:v1:{lid}:*" for lid in LESSON_IDS]
+    patterns += [f"rl:chat-ask:{COURSE_ID}:*", "celery-task-meta-*"]
+    deleted = 0
+    for pattern in patterns:
+        async for key in r.scan_iter(match=pattern):
+            deleted += await r.delete(key)
+    print("deleted_targeted_redis_keys=", deleted)
+    await r.aclose()
+asyncio.run(main())
+PY
+
+# 2) DB cleanup + usage snapshot restore (paste PRE_DAILY from pre-run capture):
+cat <<'PY' | heroku run --no-tty -a majlis-elsaeed-api -- python -
+import asyncio
+from sqlalchemy import text
+from app.core.database import AsyncSessionLocal
+COURSE_ID = "PASTE_PROBE_COURSE_UUID"
+DELETE_USER_IDS = ["PASTE_PROBE_STUDENT_UUID"]  # probe accounts only; never the seeded admin
+SMOKE_START = "PASTE_SMOKE_START_ISO_UTC"
+PRE_DAILY = []                                  # jq .daily from /tmp/opencode/ai-pre-usage.json
+INVITE_IDS = []                                 # probe teacher invite uuids, if any
+async def main():
+    async with AsyncSessionLocal() as db:
+        async with db.begin():
+            for invite_id in INVITE_IDS:
+                await db.execute(text("delete from teacher_invites where id = cast(:id as uuid)"), {"id": invite_id})
+            out = await db.execute(text("delete from courses where id = cast(:id as uuid)"), {"id": COURSE_ID})
+            print("courses_deleted=", out.rowcount)
+            for user_id in DELETE_USER_IDS:
+                out = await db.execute(text("delete from users where id = cast(:id as uuid)"), {"id": user_id})
+                print("users_deleted=", out.rowcount)
+            out = await db.execute(text("delete from llm_usage_log where created_at >= cast(:start as timestamptz)"), {"start": SMOKE_START})
+            print("usage_rows_deleted=", out.rowcount)
+            await db.execute(text("delete from llm_key_daily_usage"))
+            for key_id, day, attempted in PRE_DAILY:
+                await db.execute(text(
+                    "insert into llm_key_daily_usage (key_id, day, attempted) "
+                    "values (cast(:k as uuid), cast(:d as date), :a)"
+                ), {"k": key_id, "d": day, "a": attempted})
+            print("daily_rows_restored=", len(PRE_DAILY))
+asyncio.run(main())
+PY
+
+# 3) Delete the probe Qdrant collection (does not touch other collections):
+cat <<'PY' | heroku run --no-tty -a majlis-elsaeed-api -- python -
+import asyncio
+from app.core.config import get_settings
+from qdrant_client import AsyncQdrantClient
+COURSE_ID = "PASTE_PROBE_COURSE_UUID"
+async def main():
+    s = get_settings()
+    c = AsyncQdrantClient(url=s.QDRANT_URL, api_key=s.QDRANT_API_KEY or None, timeout=5)
+    target = "course_" + COURSE_ID.replace("-", "")
+    try:
+        before = sorted(x.name for x in (await c.get_collections()).collections)
+        print("qdrant_before=", before)
+        if await c.collection_exists(target):
+            await c.delete_collection(target)
+            print("deleted_collection=", target)
+        after = sorted(x.name for x in (await c.get_collections()).collections)
+        print("qdrant_after=", after)
+    finally:
+        await c.close()
+asyncio.run(main())
+PY
+
+# 4) Delete the probe R2 prefix (lesson audio/attachments under one course):
+cat <<'PY' | heroku run --no-tty -a majlis-elsaeed-api -- python -
+import asyncio, aioboto3
+from app.core.config import get_settings
+from app.core.storage_client import build_s3_client_kwargs
+COURSE_ID = "PASTE_PROBE_COURSE_UUID"
+async def main():
+    s = get_settings()
+    async with aioboto3.Session().client("s3", **build_s3_client_kwargs()) as s3:
+        prefix, keys, token = f"courses/{COURSE_ID}/", [], None
+        while True:
+            kw = {"Bucket": s.S3_BUCKET, "Prefix": prefix}
+            if token:
+                kw["ContinuationToken"] = token
+            out = await s3.list_objects_v2(**kw)
+            keys += [o["Key"] for o in out.get("Contents", [])]
+            if not out.get("IsTruncated"):
+                break
+            token = out.get("NextContinuationToken")
+        for key in keys:
+            await s3.delete_object(Bucket=s.S3_BUCKET, Key=key)
+        print("deleted_r2_keys=", len(keys))
+asyncio.run(main())
+PY
+```
+
+Then verify the baseline: rerun `count_tables ""` and diff with
+`/tmp/opencode/ai-pre-counts.json` (`jq -S`), re-list Qdrant collections and
+R2 `courses/` keys and diff against the pre-run snapshots, and confirm the
+targeted Redis keys are gone. Probe rows that do **not** cascade on course/user
+deletion and are handled explicitly above: `llm_usage_log` (delete only rows
+at/after `SMOKE_START`) and `llm_key_daily_usage` (restore the captured rows);
+`llm_api_keys` stays if it is a persistent production key (never delete a key
+the app needs). `teacher_invites` has no course cascade; delete only the probe
+invite. `alembic_version` remains 1. Record the before/after counts, log gate
+evidence, release/code version and cleaned identifiers in ticket 06.
+
+## 12. Drill log
 
 _2026-11-24, ticket 27:_
 
