@@ -38,7 +38,10 @@ if settings.REDIS_URL.startswith("rediss://"):
         "ssl_check_hostname": verify,
     }
     celery_app.conf.broker_use_ssl = ssl_settings
-    celery_app.conf.backend_use_ssl = ssl_settings
+    # Celery's redis result backend reads `redis_backend_use_ssl`; its
+    # generic `backend_use_ssl` key is not consulted and leaves the worker
+    # crashing on a rediss:// URL with no ssl_cert_reqs parameter.
+    celery_app.conf.redis_backend_use_ssl = ssl_settings
 
 # Explicit registration: autodiscover_tasks would look for
 # ``app.worker.tasks.tasks`` and silently register nothing. Import at the very

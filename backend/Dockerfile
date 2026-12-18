@@ -22,6 +22,10 @@ RUN uv sync --no-dev --locked
 COPY app ./app
 COPY alembic ./alembic
 COPY alembic.ini ./alembic.ini
+# Ticket 06: the manual RAG quality-gate CLI (scripts/eval_rag.py) and its
+# default question file run from one-off dynos, so they belong in the image.
+COPY scripts ./scripts
+COPY eval ./eval
 
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

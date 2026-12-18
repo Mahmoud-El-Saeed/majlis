@@ -463,6 +463,29 @@ def test_celery_registers_the_transcription_task():
     assert celery_app.conf.worker_prefetch_multiplier == 1
 
 
+def test_celery_redis_backend_accepts_heroku_rediss_url(monkeypatch):
+    """Celery's redis result backend reads `redis_backend_use_ssl` (not
+    `backend_use_ssl`); without it the worker crashes on boot against the
+    Heroku Key-Value Store's `rediss://` URL."""
+    import importlib
+
+    from app.worker import celery_app as celery_module
+
+    with monkeypatch.context() as mp:
+        mp.setenv("REDIS_URL", "rediss://u:p@host:6379/0")
+        mp.setenv("REDIS_SSL_CERT_REQS", "none")
+        module = importlib.reload(celery_module)
+
+        backend = module.celery_app._get_backend()
+        assert backend.connparams["ssl_cert_reqs"] == 0  # ssl.CERT_NONE
+        assert module.celery_app.conf.redis_backend_use_ssl == {
+            "ssl_cert_reqs": 0,
+            "ssl_check_hostname": False,
+        }
+
+    importlib.reload(celery_module)
+
+
 # --- chunking and startup sweep -------------------------------------------
 
 
