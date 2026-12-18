@@ -8,8 +8,11 @@ layer the SDKs inject, so no network is touched and a diagnostic can never
 carry the decrypted key into the usage log.
 """
 
+from typing import cast
+
 import httpx
 import pytest
+from langchain_core.language_models.chat_models import BaseChatModel
 from pydantic import BaseModel
 
 from app.core.llm.providers import (
@@ -111,36 +114,69 @@ async def test_groq_structured_output_is_pydantic_validated_with_tokens() -> Non
     assert result.tokens_out == 3
 
 
-async def test_chat_adapter_closes_provider_async_client() -> None:
+async def test_chat_adapter_closes_groq_provider_client() -> None:
     from langchain_core.messages import AIMessage
 
     class _SdkClient:
-        closed = False
+        def __init__(self) -> None:
+            self.closed = False
 
         async def close(self) -> None:
             self.closed = True
 
-    class _AsyncClient:
+    class _AsyncCompletions:
         def __init__(self) -> None:
             self._client = _SdkClient()
-            self.closed = self._client
 
     class _Model:
         def __init__(self) -> None:
-            self.async_client = _AsyncClient()
+            self.async_client = _AsyncCompletions()
+            self.sdk = self.async_client._client
 
         async def ainvoke(self, text: str) -> AIMessage:
             return AIMessage(content="pong")
 
     model = _Model()
-    client = GroqClient(chat_factory=lambda op, key: model)  # type: ignore[arg-type,return-value]
+    client = GroqClient(chat_factory=lambda op, key: cast(BaseChatModel, model))  # type: ignore[arg-type]
 
     await client.call(
         ProviderOp(kind="chat", model="openai/gpt-oss-20b", text="ping"),
         "gsk_secret1234",
     )
 
-    assert model.async_client.closed.closed is True
+    assert model.sdk.closed is True
+
+
+async def test_chat_adapter_closes_openrouter_provider_client() -> None:
+    from types import SimpleNamespace
+
+    from langchain_core.messages import AIMessage
+
+    class _SdkClient:
+        def __init__(self) -> None:
+            self.closed = False
+
+        async def aclose(self) -> None:
+            self.closed = True
+
+    class _Model:
+        def __init__(self) -> None:
+            self.sdk = _SdkClient()
+            self.client = SimpleNamespace(
+                sdk_configuration=SimpleNamespace(async_client=self.sdk, client=None)
+            )
+
+        async def ainvoke(self, text: str) -> AIMessage:
+            return AIMessage(content="pong")
+
+    model = _Model()
+    client = OpenRouterClient(chat_factory=lambda op, key: cast(BaseChatModel, model))  # type: ignore[arg-type]
+
+    await client.call(
+        ProviderOp(kind="chat", model="some/model", text="ping"), "sk-or-secret"
+    )
+
+    assert model.sdk.closed is True
 
 
 async def test_openrouter_adapter_reads_usage_from_fake_chat_model() -> None:

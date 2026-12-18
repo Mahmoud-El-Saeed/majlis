@@ -471,19 +471,20 @@ def test_celery_redis_backend_accepts_heroku_rediss_url(monkeypatch):
 
     from app.worker import celery_app as celery_module
 
-    with monkeypatch.context() as mp:
-        mp.setenv("REDIS_URL", "rediss://u:p@host:6379/0")
-        mp.setenv("REDIS_SSL_CERT_REQS", "none")
-        module = importlib.reload(celery_module)
+    try:
+        with monkeypatch.context() as mp:
+            mp.setenv("REDIS_URL", "rediss://u:p@host:6379/0")
+            mp.setenv("REDIS_SSL_CERT_REQS", "none")
+            module = importlib.reload(celery_module)
 
-        backend = module.celery_app._get_backend()
-        assert backend.connparams["ssl_cert_reqs"] == 0  # ssl.CERT_NONE
-        assert module.celery_app.conf.redis_backend_use_ssl == {
-            "ssl_cert_reqs": 0,
-            "ssl_check_hostname": False,
-        }
-
-    importlib.reload(celery_module)
+            backend = module.celery_app._get_backend()
+            assert backend.connparams["ssl_cert_reqs"] == 0  # ssl.CERT_NONE
+            assert module.celery_app.conf.redis_backend_use_ssl == {
+                "ssl_cert_reqs": 0,
+                "ssl_check_hostname": False,
+            }
+    finally:
+        importlib.reload(celery_module)
 
 
 # --- chunking and startup sweep -------------------------------------------

@@ -202,23 +202,34 @@ def _message_tokens(message: Any) -> tuple[int | None, int | None]:
     return None, None
 
 
+async def _close_client(client: Any, attr: str) -> None:
+    close = getattr(client, attr, None)
+    if callable(close):
+        result = close()
+        if inspect.isawaitable(result):
+            await result
+
+
 async def _close_chat_model(model: BaseChatModel) -> None:
-    """Close the SDK client LangChain created lazily for async chat calls.
+    """Close the SDK client LangChain created lazily for chat calls.
 
     ChatGroq builds a groq AsyncGroq whose httpx client has an async
     __del__; in a Celery task asyncio.run closes the loop right after the
     task, so an unclosed client logs "Task exception was never retrieved /
-    Event loop is closed". Closing it inside the task keeps worker logs
-    clean and releases sockets promptly.
+    Event loop is closed". ChatOpenRouter keeps httpx clients on its
+    sdk_configuration. Closing both shapes inside the task keeps worker
+    logs clean and releases sockets promptly.
     """
-    async_client = getattr(model, "async_client", None)
-    inner = getattr(async_client, "_client", None)
-    close = getattr(inner, "close", None)
-    if close is None:
-        return
-    result = close()
-    if inspect.isawaitable(result):
-        await result
+    groq_async = getattr(getattr(model, "async_client", None), "_client", None)
+    if groq_async is not None:
+        await _close_client(groq_async, "close")
+    groq_sync = getattr(getattr(model, "client", None), "_client", None)
+    if groq_sync is not None:
+        await _close_client(groq_sync, "close")
+    sdk_configuration = getattr(getattr(model, "client", None), "sdk_configuration", None)
+    if sdk_configuration is not None:
+        await _close_client(getattr(sdk_configuration, "async_client", None), "aclose")
+        await _close_client(getattr(sdk_configuration, "client", None), "close")
 
 
 async def _run_chat(
