@@ -1,32 +1,22 @@
-# React + TypeScript + Vite
+# Majlis — Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Arabic-first, RTL React SPA for Majlis. The UI is built mobile-first and follows the Andalusian design system in `src/`.
 
-Currently, two official plugins are available:
+For the product overview, architecture, and local full-stack setup, see the [root README](../README.md).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Stack
 
-## React Compiler
+React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query, React Router, Motion, Bun.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Commands
 
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+bun install          # install dependencies
+bun run dev          # start Vite dev server
+bun run build        # type-check and build production bundle
+bun run lint         # Oxlint
+bun run test         # Vitest unit tests
+bun run e2e          # Playwright end-to-end tests (needs the stack running)
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+`VITE_API_URL` is baked in at build time: `/api/v1` in the Docker Compose stack (same-origin, proxied by nginx) or the absolute API origin when deployed. See `.github/workflows/pages-deploy.yml` and `docs/architecture.md`.
