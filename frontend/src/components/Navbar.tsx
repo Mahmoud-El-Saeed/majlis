@@ -4,32 +4,35 @@ import { useAuth } from '../features/auth/AuthContext'
 import { useLang } from '../features/lang/lang'
 import { accountNavLabel } from '../pages/Account'
 import { str } from '../i18n'
-import logoStar from '../assets/logo-star.svg'
+import { BrandLockup } from './Brand'
+import { ThemeToggle } from './ThemeToggle'
 
 export function Navbar() {
-  // Theme + logout live in the account page (and theme also on landing +
-  // auth cards) — the navbar keeps navigation only.
+  // Hallmark shell: sticky masthead with the brand lockup, navigation, and
+  // the theme toggle in the header utility slot. The account page keeps
+  // its own appearance control; every toggle mirrors the same <html>
+  // class, so they never disagree.
   const { user, isTeacher, isAdmin } = useAuth()
   const { lang } = useLang()
   const [menuOpen, setMenuOpen] = useState(false)
 
   const linkCls = ({ isActive }: { isActive: boolean }) =>
-    `transition-ui clickable whitespace-nowrap rounded-lg px-2 py-1 hover:opacity-80 ${isActive ? 'font-bold' : ''}`
+    `nav-link transition-ui clickable${isActive ? ' is-active' : ''}`
 
-  // Collapse secondary links into a menu on small screens so the fixed
-  // header stays one row and never overlaps page content (pt-28 offset).
+  // Collapse secondary links into a menu on small screens so the header
+  // stays orderly (brand + toggle above the wrapped navigation row).
   // A student has no secondary links, so there is no hamburger for them —
   // opening an empty menu only confused the bar.
   const hasSecondary = Boolean(isTeacher || isAdmin)
   const secondaryLinks = (
     <>
       {(isTeacher || isAdmin) && (
-        <NavLink to="/teach" className={linkCls} style={({ isActive }) => (isActive ? { borderBottom: '2px solid var(--gold)' } : undefined)}>
+        <NavLink to="/teach" className={linkCls}>
           {str.teacher}
         </NavLink>
       )}
       {isAdmin && (
-        <NavLink to="/admin" className={linkCls} style={({ isActive }) => (isActive ? { borderBottom: '2px solid var(--gold)' } : undefined)}>
+        <NavLink to="/admin" className={linkCls}>
           {str.admin}
         </NavLink>
       )}
@@ -37,36 +40,19 @@ export function Navbar() {
   )
 
   return (
-    <header
-      className="fixed inset-x-4 top-4 z-40 rounded-2xl px-3 py-3 shadow-md backdrop-blur sm:px-4"
-      style={{ backgroundColor: 'color-mix(in srgb, var(--surface) 80%, transparent)', border: '1px solid var(--border)' }}
-    >
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 sm:gap-3">
-        <Link to="/" className="flex items-center gap-2" aria-label="مجلس الرئيسية">
-          <span
-            className="btn-primary transition-ui flex h-9 w-9 items-center justify-center rounded-xl"
-            aria-hidden="true"
-          >
-            <img src={logoStar} alt="" width={22} height={22} />
-          </span>
-          <span className="font-heading hidden text-xl font-bold min-[360px]:inline">{str.appName}</span>
+    <header className="site-header">
+      <div className="site-header__inner">
+        <Link to="/" className="brand" aria-label="مجلس الرئيسية">
+          <BrandLockup />
         </Link>
-        <nav className="flex items-center gap-1 text-sm sm:gap-2" aria-label="التنقل">
+        <nav className="site-nav" aria-label="التنقل">
           {user ? (
             <>
-              <NavLink
-                to="/dashboard"
-                className={linkCls}
-                style={({ isActive }) => (isActive ? { borderBottom: '2px solid var(--gold)' } : undefined)}
-              >
+              <NavLink to="/dashboard" className={linkCls}>
                 {str.myCourses}
               </NavLink>
               <span className="hidden sm:contents">{secondaryLinks}</span>
-              <NavLink
-                to="/account"
-                className={linkCls}
-                style={({ isActive }) => (isActive ? { borderBottom: '2px solid var(--gold)' } : undefined)}
-              >
+              <NavLink to="/account" className={linkCls}>
                 {accountNavLabel(lang)}
               </NavLink>
               {hasSecondary && (
@@ -76,8 +62,8 @@ export function Navbar() {
                     onClick={() => setMenuOpen((o) => !o)}
                     aria-expanded={menuOpen}
                     aria-label={str.menu}
-                    className="transition-ui clickable flex h-7 w-9 items-center justify-center rounded-lg border"
-                    style={{ borderColor: 'var(--border)' }}
+                    className="transition-ui clickable flex h-9 w-9 items-center justify-center rounded-lg border"
+                    style={{ borderColor: 'var(--color-field)' }}
                   >
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                       <path d="M4 6h16" />
@@ -90,22 +76,19 @@ export function Navbar() {
             </>
           ) : (
             <>
-              <Link to="/login" className="btn-primary transition-ui whitespace-nowrap rounded-lg px-2 py-1.5 sm:px-4">
+              <Link to="/login" className="btn-primary transition-ui">
                 {str.login}
               </Link>
-              <Link
-                to="/signup"
-                className="transition-ui clickable whitespace-nowrap rounded-lg border px-2 py-1.5 sm:px-4"
-                style={{ borderColor: 'var(--gold)' }}
-              >
+              <Link to="/signup" className="nav-outline transition-ui clickable">
                 {str.signup}
               </Link>
             </>
           )}
         </nav>
+        <ThemeToggle />
       </div>
       {user && hasSecondary && menuOpen && (
-        <div className="mx-auto mt-2 flex max-w-6xl flex-col gap-1 border-t pt-2 text-sm sm:hidden" style={{ borderColor: 'var(--border)' }}>
+        <div className="nav-menu sm:hidden">
           <span onClick={() => setMenuOpen(false)} className="contents">
             {secondaryLinks}
           </span>

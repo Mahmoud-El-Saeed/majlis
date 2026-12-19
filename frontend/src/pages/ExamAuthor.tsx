@@ -69,7 +69,7 @@ export function ExamAuthorPage() {
   const visibleExams = numberedExams.filter(({ exam: ex }) => matchesArabic(ex.title, query))
 
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 pt-28 sm:px-6">
+    <main className="mx-auto w-full max-w-5xl px-4 pt-10 sm:px-6">
       <Link to="/teach" className="underline text-sm">
         → لوحة المعلم
       </Link>{' '}
@@ -391,7 +391,7 @@ export function ExamDetailManagePage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-4xl px-4 pt-28 sm:px-6">
+    <main className="mx-auto w-full max-w-4xl px-4 pt-10 sm:px-6">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="font-heading text-2xl font-bold">{detail.data?.title ?? 'الاختبار'}</h1>
         {detail.data?.status === 'draft' && (
@@ -986,7 +986,7 @@ export function GradebookPage() {
   const examTitle = detail.data?.title ?? ''
 
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 pt-28 sm:px-6">
+    <main className="mx-auto w-full max-w-5xl px-4 pt-10 sm:px-6">
       <h1 className="font-heading text-2xl font-bold">
         {examTitle ? `سجل الدرجات: ${examTitle}` : 'سجل الدرجات'}
       </h1>
@@ -1148,7 +1148,7 @@ export function EssayGradingPage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-4xl px-4 pt-28 sm:px-6">
+    <main className="mx-auto w-full max-w-4xl px-4 pt-10 sm:px-6">
       <Link to={`/teach/exams/${examId}/grade`} className="underline text-sm">
         → السجل
       </Link>{' '}

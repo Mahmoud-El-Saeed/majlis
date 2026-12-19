@@ -52,7 +52,7 @@ export function Modal({
   }, [onClose])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center" role="presentation">
+    <div className="fixed inset-0 z-[var(--z-modal)] flex items-end justify-center p-4 sm:items-center" role="presentation">
       {/* Overlay click closes; panel clicks don't bubble here. */}
       <div
         className="absolute inset-0"

@@ -152,7 +152,7 @@ export function DashboardPage() {
   )
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 pt-28 sm:px-6 lg:px-8">
+    <main className="mx-auto w-full max-w-6xl px-4 pt-10 sm:px-6 lg:px-8">
       <h1 className="font-heading mb-1 text-3xl font-bold">{str.myCourses}</h1>
       <StarDivider />
       {dash.data && dash.data.items.length > 0 && (

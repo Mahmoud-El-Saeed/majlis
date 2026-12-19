@@ -101,6 +101,33 @@ export const str = {
   playbackSpeed: 'سرعة التشغيل',
   showPassword: 'إظهار كلمة المرور',
   hidePassword: 'إخفاء كلمة المرور',
+  // Hallmark ticket 01 (shell + auth surfaces): brand lockup, auth card
+  // ledes, password-toggle short labels, and the sign-up note below the card.
+  appNameLatin: 'MAJLIS',
+  loginWelcome: 'أهلًا بعودتك',
+  loginLede: 'أدخل بريدك الإلكتروني وكلمة المرور للوصول إلى حلقتك.',
+  forgotPassword: 'نسيت كلمة المرور؟',
+  signupLede: 'أدخل بياناتك لإنشاء حسابك، ثم فعّل بريدك الإلكتروني.',
+  signupNote:
+    'مجلس يجمع الشيخ وطلبته في حلقة دراسية خاصة: الدروس والمرفقات والاختبارات والمتابعة في مكان واحد، بعيدًا عن تشتت مجموعات المحادثة.',
+  verifyLede: 'أدخل الرمز الموجود في الرسالة لإكمال تفعيل حسابك.',
+  verifySentTo: 'أرسلنا رمز التفعيل إلى',
+  verifyTokenPlaceholder: 'أدخل رمز التفعيل',
+  resetLede: 'أدخل بريدك الإلكتروني وسنرسل لك رابط إعادة التعيين.',
+  resetSendLink: 'إرسال رابط الاستعادة',
+  newPasswordTitle: 'كلمة مرور جديدة',
+  inviteTitle: 'قبول الدعوة',
+  inviteLede: 'أكمل بيانات حسابك لقبول الدعوة وإنشاء حساب المعلم.',
+  inviteDirectedTo: 'هذه الدعوة موجّهة إلى',
+  inviteSubmit: 'قبول الدعوة وإنشاء الحساب',
+  noAccountYet: 'ليس لديك حساب؟',
+  hasAccount: 'لديك حساب بالفعل؟',
+  rememberedPassword: 'تذكرت كلمة المرور؟',
+  hasVerifiedAccount: 'لديك حساب مفعّل؟',
+  showPasswordShort: 'إظهار',
+  hidePasswordShort: 'إخفاء',
+  emailPlaceholder: 'name@example.com',
+  fullNamePlaceholder: 'اسمك كما تعرفه',
   // Ticket 24: per-surface search placeholders (no call-site literals —
   // one owner for all search copy; SearchBox requires one at every call).
   searchCoursesPlaceholder: 'ابحث في سلاسلك…',

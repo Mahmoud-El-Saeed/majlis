@@ -62,7 +62,7 @@ describe('InviteAcceptPage', () => {
   it('shows an Arabic alert when the link carries no token', () => {
     renderInvite('')
     expect(screen.getByText(/رابط الدعوة ناقص الرمز/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'قبول وإنشاء الحساب' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'قبول الدعوة وإنشاء الحساب' })).toBeNull()
   })
 
   it('blocks submit on mismatch with an Arabic alert + colorful live meter', async () => {
@@ -77,7 +77,7 @@ describe('InviteAcceptPage', () => {
       target: { value: 'different12!' },
     })
     expect(screen.getByText('كلمتا المرور غير متطابقتين')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'قبول وإنشاء الحساب' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'قبول الدعوة وإنشاء الحساب' })).toBeDisabled()
     const meter = screen.getByRole('meter', { name: 'قوة كلمة المرور' })
     expect(meter).toHaveAttribute('aria-valuenow', '4')
     // Colorful progress: weakest segment terracotta, strongest turquoise
@@ -92,8 +92,13 @@ describe('InviteAcceptPage', () => {
       body: { email: 'teacher@example.com', status: 'active' },
     })
     expect(await screen.findByText('teacher@example.com')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'قبول الدعوة' })).toBeInTheDocument()
+    expect(screen.getByText('أكمل بيانات حسابك لقبول الدعوة وإنشاء حساب المعلم.')).toBeInTheDocument()
+    expect(screen.getByText('teacher@example.com').closest('.auth-form-note')).not.toBeNull()
+    expect(screen.getByText('لديك حساب بالفعل؟')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'تسجيل الدخول' })).toHaveAttribute('href', '/login')
     expect(screen.getByLabelText('الاسم الكامل')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'قبول وإنشاء الحساب' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'قبول الدعوة وإنشاء الحساب' })).toBeInTheDocument()
   })
 
   it.each([
@@ -107,7 +112,7 @@ describe('InviteAcceptPage', () => {
     expect(await screen.findByText('teacher@example.com')).toBeInTheDocument()
     expect(screen.getByText(message)).toBeInTheDocument()
     expect(screen.queryByLabelText('الاسم الكامل')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'قبول وإنشاء الحساب' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'قبول الدعوة وإنشاء الحساب' })).toBeNull()
   })
 
   it('shows specific Arabic for an unknown invite link, without the form', async () => {
@@ -117,7 +122,7 @@ describe('InviteAcceptPage', () => {
     })
     expect(await screen.findByText('رابط الدعوة غير صالح')).toBeInTheDocument()
     expect(screen.queryByLabelText('الاسم الكامل')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'قبول وإنشاء الحساب' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'قبول الدعوة وإنشاء الحساب' })).toBeNull()
   })
 })
 

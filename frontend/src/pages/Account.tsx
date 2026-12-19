@@ -114,7 +114,7 @@ export function AccountPage() {
     <main
       dir={lang === 'en' ? 'ltr' : 'rtl'}
       lang={lang}
-      className="mx-auto w-full max-w-2xl px-4 pt-28 sm:px-6"
+      className="mx-auto w-full max-w-2xl px-4 pt-10 sm:px-6"
     >
       <h1 className="font-heading text-2xl font-bold">{t.title}</h1>
 

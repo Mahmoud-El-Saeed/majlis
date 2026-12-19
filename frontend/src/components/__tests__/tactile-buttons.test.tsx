@@ -35,15 +35,15 @@ describe('tactile button CSS contract', () => {
     expect(indexCss).toMatch(/\.btn-secondary\s*\{[^}]*box-shadow\s+200ms\s+var\(--ease-tactile\)/)
   })
 
-  it('keeps the mode-aware text colors exactly (contrast >= 4.5:1)', () => {
-    expect(indexCss).toMatch(/\.btn-primary\s*\{[^}]*color:\s*#fff/)
-    expect(indexCss).toMatch(/html\.dark\s+\.btn-primary\s*\{\s*color:\s*#1a1405/)
-    expect(indexCss).toMatch(/\.btn-secondary\s*\{[^}]*color:\s*#fff/)
-    expect(indexCss).toMatch(/html\.dark\s+\.btn-secondary\s*\{\s*color:\s*#052e22/)
+  it('keeps the mode-aware text colors on the preview ink tokens (contrast >= 4.5:1)', () => {
+    // Hallmark 01: the old exact hexes (#fff / #1a1405 / #052e22) became the
+    // preview's light-dark ink tokens, which carry both modes in one rule.
+    expect(indexCss).toMatch(/\.btn-primary\s*\{[^}]*color:\s*var\(--color-accent-ink\)/)
+    expect(indexCss).toMatch(/\.btn-secondary\s*\{[^}]*color:\s*var\(--color-secondary-ink\)/)
   })
 
-  it('leaves the keyboard focus ring unchanged', () => {
-    expect(indexCss).toMatch(/:focus-visible\s*\{[^}]*outline:\s*2px\s*solid\s*var\(--primary\)/)
+  it('keeps the 2px keyboard focus ring on the focus token', () => {
+    expect(indexCss).toMatch(/:focus-visible\s*\{[^}]*outline:\s*2px\s*solid\s*var\(--color-focus\)/)
   })
 })
 

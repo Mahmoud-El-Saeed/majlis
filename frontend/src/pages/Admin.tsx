@@ -54,7 +54,7 @@ export function AdminPage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 pt-28 sm:px-6">
+    <main className="mx-auto w-full max-w-5xl px-4 pt-10 sm:px-6">
       <h1 className="font-heading text-3xl font-bold">{str.admin}</h1>
       <div className="card arabesque mt-4 rounded-2xl p-5">
         <h2 className="font-heading mb-2 font-bold">دعوات المعلمين (بدون تسجيل عام)</h2>

@@ -2,14 +2,14 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../features/auth/AuthContext'
 import { str } from '../i18n'
 import { StarDivider, Star8 } from '../components/Star8'
-import { ThemeToggle } from '../components/ThemeToggle'
+import { BrandLockup } from '../components/Brand'
 import heroArch from '../assets/hero-arch.svg'
 
 export function HomePage() {
   const { user, loading } = useAuth()
   return (
     <main>
-      <section className="zellige zellige-veil pt-28" id="hero" aria-label="البطل">
+      <section className="zellige zellige-veil pt-10" id="hero" aria-label="البطل">
         <div className="mx-auto grid max-w-6xl gap-6 px-4 py-12 sm:px-6 md:grid-cols-2 lg:px-8">
           <div>
             <p className="font-classic text-lg" style={{ color: 'var(--gold)' }}>
@@ -41,7 +41,6 @@ export function HomePage() {
                     </Link>
                   </>
                 ))}
-              <ThemeToggle />
             </div>
           </div>
           <div className="arch arch-frame card hidden p-4 md:block">
@@ -71,7 +70,7 @@ export function NotFoundPage() {
   const nav = useNavigate()
   const { user } = useAuth()
   return (
-    <main className="mx-auto max-w-md px-4 pt-28 text-center">
+    <main className="mx-auto max-w-md px-4 pt-10 text-center">
       <h1 className="font-heading text-3xl font-bold">404</h1>
       <p className="muted-t mt-2">{str.notFound}</p>
       <div className="mt-4 flex justify-center gap-2">
@@ -99,11 +98,14 @@ export function NotFoundPage() {
 
 export function Footer() {
   return (
-    <footer className="zellige zellige-veil mt-12" aria-label="التذييل">
-      <div className="mx-auto max-w-6xl px-4 py-8 text-center sm:px-6 lg:px-8">
-        <StarDivider />
-        <p className="font-heading mt-3">مجلس — MAJLIS</p>
-        <p className="muted-t text-sm">حلقة خاصة · عربية أولًا</p>
+    <footer className="site-footer" aria-label="التذييل">
+      <div className="site-footer__inner">
+        <div>
+          <Link to="/" className="brand" aria-label="مجلس الرئيسية">
+            <BrandLockup />
+          </Link>
+          <p className="site-footer__line">حلقة خاصة · عربية أولًا</p>
+        </div>
       </div>
     </footer>
   )

@@ -129,7 +129,7 @@ export function VaultPage() {
   const rows = usage.data?.entries ?? []
 
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 pt-28 sm:px-6">
+    <main className="mx-auto w-full max-w-5xl px-4 pt-10 sm:px-6">
       <h1 className="font-heading text-2xl font-bold">{str.vault}</h1>
       <p className="muted-t mt-2 text-sm">{str.vaultCardHint}</p>
 

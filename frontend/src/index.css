@@ -1,3 +1,8 @@
+/* Hallmark ticket 01 — Andalusian design foundation.
+ * Preview tokens (redesign-preview/assets/tokens.css + app.css) adopted as
+ * the shared system; legacy var names (--bg, --surface, --primary, ...) are
+ * aliased onto them below so existing surfaces keep working until their
+ * own redesign tickets land. */
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -5,14 +10,14 @@
 @theme {
   --font-heading: "Reem Kufi", "Amiri", serif;
   --font-body: "Tajawal", "Cairo", sans-serif;
-  --color-ivory: #f1e8d2;
-  --color-turq: #1e847f;
-  --color-terra: #c1543d;
-  --color-gold: #d4af37;
-  --color-night: #0f172a;
-  --color-cream: #e5e0d8;
-  --color-brown: #2d2727;
-  --color-sand: #efe7d6;
+  --color-ivory: oklch(93.2% 0.031 88);
+  --color-turq: oklch(49.8% 0.081 190);
+  --color-terra: oklch(50.2% 0.137 33);
+  --color-gold: oklch(76.7% 0.139 91);
+  --color-night: oklch(20.8% 0.04 266);
+  --color-cream: oklch(98.4% 0.009 88);
+  --color-brown: oklch(27.9% 0.009 18);
+  --color-sand: oklch(89.6% 0.03 86);
 }
 
 /* ---- Local fonts (bundled, never CDN) ---- */
@@ -59,53 +64,103 @@
   src: url("./assets/fonts/Cairo.ttf") format("truetype");
 }
 
+/* ---- Design tokens: the approved preview palette, both themes ----
+   One light-dark() declaration per role; html.dark flips color-scheme.
+   Zellige presence is softened in both themes (stroke-opacity 0.042–0.05
+   on the body field, 0.105 on the soft variant) — lighter than the old
+   ticket-17 tessellation, per the approved preview revision. */
 :root {
-  --bg: #f1e8d2;
-  --surface: #fffdf8;
-  --primary: #1e847f;
-  --primary-ink: #0c3b39;
-  --secondary: #c1543d;
-  --gold: #d4af37;
-  --text: #2d2727;
-  --muted: #6b5f56;
-  --border: #e4d9c2;
-  --sand: #efe7d6;
-}
-html.dark {
-  --bg: #0f172a;
-  --surface: #16213a;
-  --primary: #d4af37;
-  --primary-ink: #3a2e08;
-  --secondary: #34d399;
-  --gold: #d4af37;
-  --text: #e5e0d8;
-  --muted: #b8b2a6;
-  --border: #2b3a55;
-  --sand: #1b2742;
-}
+  color-scheme: light;
+  --color-paper: light-dark(oklch(93.2% 0.031 88), oklch(20.8% 0.04 266));
+  --color-paper-2: light-dark(oklch(98.4% 0.009 88), oklch(25.1% 0.05 265));
+  --color-paper-3: light-dark(oklch(89.6% 0.03 86), oklch(27.6% 0.053 265));
+  --color-ink: light-dark(oklch(27.9% 0.009 18), oklch(90.8% 0.012 80));
+  --color-ink-2: light-dark(oklch(37% 0.014 45), oklch(82% 0.016 80));
+  --color-muted: light-dark(oklch(49.4% 0.021 59), oklch(76.5% 0.018 85));
+  --color-rule: light-dark(oklch(85% 0.03 84), oklch(34.8% 0.052 262));
+  --color-field: light-dark(oklch(54% 0.017 77), oklch(63% 0.035 260));
+  --color-accent: light-dark(oklch(49.8% 0.081 190), oklch(76.7% 0.139 91));
+  --color-accent-ink: light-dark(oklch(98.4% 0.009 88), oklch(22% 0.028 85));
+  --color-accent-edge: light-dark(oklch(32.1% 0.049 191), oklch(58% 0.104 82));
+  --color-secondary: light-dark(oklch(50.2% 0.137 33), oklch(78% 0.13 160));
+  --color-secondary-ink: light-dark(oklch(98.4% 0.009 88), oklch(22% 0.04 160));
+  --color-gold: oklch(76.7% 0.139 91);
+  --color-gold-ink: light-dark(oklch(50.3% 0.093 84), oklch(76.7% 0.139 91));
+  --color-error: light-dark(oklch(50.2% 0.137 33), oklch(78% 0.13 33));
+  --color-success: light-dark(oklch(50% 0.12 150), oklch(78% 0.13 150));
+  --color-focus: light-dark(oklch(47.6% 0.077 190), oklch(80% 0.12 91));
+  --font-display: "Reem Kufi", "Amiri", serif;
+  --font-body: "Tajawal", "Cairo", sans-serif;
+  --font-outlier: "Amiri", serif;
+  --radius-card: 4px;
+  --radius-control: 8px;
+  --radius-pill: 999px;
+  --shadow-card: 0 1px 2px oklch(20% 0.01 60 / 0.06);
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --space-2xl: 64px;
+  --space-3xl: 96px;
+  --space-4xl: 144px;
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
+  --container: 1440px;
+  --gutter: 64px;
+  --section-gap: 120px;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --z-sticky-nav: 300;
+  --z-modal: 400;
+  --z-toast: 500;
 
-/* ---- Ticket 17 tactile foundation ----
-   Face/edge/ink derive from primary/secondary so both modes stay correct.
-   Agents: use these vars + var(--ease-tactile); never hardcode press colors.
-   Depths mirror dqnamo kitchen: 3px firm edge, 2px press travel. */
-:root {
+  /* Softened zellige fields (see the preview app.css revision). */
+  --zellige-soft: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='88' height='88' viewBox='0 0 88 88'%3E%3Cg fill='none' stroke='%23587F77' stroke-width='1.1' stroke-opacity='.105'%3E%3Crect x='28' y='28' width='32' height='32'/%3E%3Crect x='28' y='28' width='32' height='32' transform='rotate(45 44 44)'/%3E%3Ccircle cx='44' cy='44' r='3.2'/%3E%3Cpath d='M0 44h8M44 0v8M88 44h-8M44 88v-8'/%3E%3C/g%3E%3C/svg%3E");
+  --zellige: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='88' height='88' viewBox='0 0 88 88'%3E%3Cg fill='none' stroke='%23587F77' stroke-width='1.2' stroke-opacity='.05'%3E%3Crect x='27' y='27' width='34' height='34'/%3E%3Crect x='27' y='27' width='34' height='34' transform='rotate(45 44 44)'/%3E%3Ccircle cx='44' cy='44' r='3.5'/%3E%3Cpath d='M0 44h10M44 0v10M88 44h-10M44 88v-10'/%3E%3C/g%3E%3C/svg%3E");
+
+  /* Legacy aliases for existing components. --secondary keeps its error
+     meaning (inline alerts paint with it in both themes); --gold is the
+     readable gold ink, not the bright seal gold. */
+  --bg: var(--color-paper);
+  --surface: var(--color-paper-2);
+  --sand: var(--color-paper-3);
+  --primary: var(--color-accent);
+  --primary-ink: var(--color-accent-edge);
+  --secondary: var(--color-error);
+  --gold: var(--color-gold-ink);
+  --text: var(--color-ink);
+  --muted: var(--color-muted);
+  --border: var(--color-rule);
+
+  /* Ticket 17 tactile pair, on the preview ease: firm edge, small press. */
   --ease-tactile: cubic-bezier(0.23, 1, 0.32, 1);
-  --tactile-depth: 3px;
-  --tactile-press: 2px;
+  --tactile-depth: 2px;
+  --tactile-press: 1px;
   --face-primary: var(--primary);
-  --edge-primary: var(--primary-ink);
-  --face-secondary: var(--secondary);
-  --edge-secondary: #7c3325; /* darker terracotta edge for the light-mode face */
+  --edge-primary: var(--color-accent-edge);
+  --face-secondary: var(--color-secondary);
+  --edge-secondary: light-dark(#7c3325, oklch(58% 0.104 33));
 }
 html.dark {
-  /* Depth must READ on night blue: mid-tone edges under the gold/emerald
-     faces (the light-mode near-black inks vanish here). Text inks above
-     are untouched — contrast ≥ 4.5:1 still holds. */
-  --edge-primary: #7a5f16;
-  --edge-secondary: #0b6b4e;
+  color-scheme: dark;
+  --zellige-soft: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='88' height='88' viewBox='0 0 88 88'%3E%3Cg fill='none' stroke='%23D4AF37' stroke-width='1.1' stroke-opacity='.105'%3E%3Crect x='28' y='28' width='32' height='32'/%3E%3Crect x='28' y='28' width='32' height='32' transform='rotate(45 44 44)'/%3E%3Ccircle cx='44' cy='44' r='3.2'/%3E%3Cpath d='M0 44h8M44 0v8M88 44h-8M44 88v-8'/%3E%3C/g%3E%3C/svg%3E");
+  --zellige: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='88' height='88' viewBox='0 0 88 88'%3E%3Cg fill='none' stroke='%23D4AF37' stroke-width='1.2' stroke-opacity='.042'%3E%3Crect x='27' y='27' width='34' height='34'/%3E%3Crect x='27' y='27' width='34' height='34' transform='rotate(45 44 44)'/%3E%3Ccircle cx='44' cy='44' r='3.5'/%3E%3Cpath d='M0 44h10M44 0v10M88 44h-10M44 88v-10'/%3E%3C/g%3E%3C/svg%3E");
+}
+@media (max-width: 60rem) {
+  :root {
+    --gutter: 24px;
+  }
+}
+@media (max-width: 40rem) {
+  :root {
+    --gutter: 16px;
+  }
 }
 
-/* Ticket 17 dropzone (agent C)
+/* ---- Ticket 17 dropzone ----
    Magnetic upload target: idle = sand-dashed border, approach (data-near) =
    gold glow scaled by --dz-proximity (0..1, set from drag distance in
    DropZone.tsx), direct hover/drop (data-over) = strongest glow + gold tint.
@@ -117,7 +172,7 @@ html.dark {
   position: relative;
   background-color: var(--surface);
   border: 1.5px dashed var(--border);
-  border-radius: 1rem;
+  border-radius: var(--radius-card);
   padding: 1rem;
   text-align: center;
   cursor: pointer;
@@ -185,10 +240,10 @@ html.dark {
   }
 }
 
-/* Ticket 17 gold foil (agent E) — gold-only sheen, one surface (main-book
+/* Ticket 17 gold foil — gold-only sheen, one surface (main-book
    badge). Restrained: a faint gold wash + soft specular glow tracking
-    --foil-x/--foil-y (pointer, driven by springs in GoldFoil.tsx) plus a
-    ±6% --foil-scroll drift with page scroll. The sheen sits
+   --foil-x/--foil-y (pointer, driven by springs in GoldFoil.tsx) plus a
+   ±6% --foil-scroll drift with page scroll. The sheen sits
    behind the text (isolated wrapper + z-index -1) so the badge keeps
    body-color text contrast ≥ 4.5:1 in both modes. Never rainbow. */
 .gold-foil {
@@ -300,30 +355,52 @@ html.dark .gold-foil:hover .gold-foil-sheen {
 }
 
 html {
+  overflow-x: clip;
   scroll-behavior: smooth;
+  scrollbar-color: var(--color-muted) var(--color-paper);
 }
 body {
-  font-family: "Tajawal", "Cairo", sans-serif;
-  background: var(--bg);
-  color: var(--text);
   margin: 0;
+  overflow-x: clip;
+  background-color: var(--color-paper);
+  background-image: var(--zellige);
+  background-size: 112px 112px;
+  background-attachment: fixed;
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  caret-color: var(--color-accent);
+}
+::selection {
+  background: color-mix(in oklab, var(--color-accent) 22%, transparent);
+  color: var(--color-ink);
 }
 h1,
 h2,
 h3,
 .font-heading {
-  font-family: "Reem Kufi", "Amiri", serif;
+  font-family: var(--font-display);
+  text-wrap: balance;
+}
+.font-heading {
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 .font-classic {
-  font-family: "Amiri", serif;
+  font-family: var(--font-outlier);
+}
+.muted-t {
+  color: var(--color-muted);
 }
 .transition-ui {
   transition:
-    background-color 200ms,
-    color 200ms,
-    border-color 200ms,
-    box-shadow 200ms,
-    opacity 200ms;
+    background-color var(--dur-short),
+    color var(--dur-short),
+    border-color var(--dur-short),
+    box-shadow var(--dur-short),
+    opacity var(--dur-short);
 }
 .clickable {
   cursor: pointer;
@@ -337,10 +414,10 @@ input[type="submit"] {
 button:disabled,
 input:disabled {
   cursor: not-allowed;
-  opacity: 0.5;
+  opacity: 0.55;
 }
 :focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -354,110 +431,56 @@ input:disabled {
   }
 }
 
-/* ---- Zellige tessellation ---- */
-.zellige {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Cg fill='none' stroke='%23587F77' stroke-width='1.6'%3E%3Crect x='22' y='22' width='28' height='28'/%3E%3Crect x='22' y='22' width='28' height='28' transform='rotate(45 36 36)'/%3E%3Ccircle cx='36' cy='36' r='3'/%3E%3Ccircle cx='0' cy='0' r='8'/%3E%3Ccircle cx='72' cy='0' r='8'/%3E%3Ccircle cx='0' cy='72' r='8'/%3E%3Ccircle cx='72' cy='72' r='8'/%3E%3C/g%3E%3C/svg%3E");
-  background-size: 80px 80px;
+/* ---- Radius/shadow discipline: every card 4px, every control 8px ---- */
+.rounded-xl,
+.rounded-2xl {
+  border-radius: var(--radius-card);
 }
-.zellige-veil {
-  position: relative;
+.rounded-lg {
+  border-radius: var(--radius-control);
 }
-.zellige-veil::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--bg);
-  opacity: 0.87;
-  pointer-events: none;
-}
-html.dark .zellige-veil::before {
-  background: #0f172a;
-  opacity: 0.94;
-}
-.zellige-veil > * {
-  position: relative;
-}
-html.dark .zellige {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Cg fill='none' stroke='%23D4AF37' stroke-width='1.2'%3E%3Crect x='22' y='22' width='28' height='28'/%3E%3Crect x='22' y='22' width='28' height='28' transform='rotate(45 36 36)'/%3E%3Ccircle cx='36' cy='36' r='3'/%3E%3C/g%3E%3C/svg%3E");
-}
-
-/* ---- Horseshoe arch ---- */
-.arch {
-  border-radius: 150px 150px 20px 20px;
-}
-.arch-sm {
-  border-radius: 90px 90px 14px 14px;
-}
-.arch-frame {
-  position: relative;
-  border: 1.5px solid var(--border);
-}
-.arch-frame::after {
-  content: "";
-  position: absolute;
-  inset: 8px;
-  border: 1px solid var(--gold);
-  opacity: 0.55;
-  border-radius: inherit;
-  pointer-events: none;
-}
-.arch-img {
-  border-radius: 120px 120px 16px 16px;
-  overflow: hidden;
-  border: 1.5px solid var(--gold);
-}
-
-/* ---- Arabesque corners ---- */
-.arabesque {
-  position: relative;
-}
-.arabesque::before,
-.arabesque::after {
-  content: "";
-  position: absolute;
-  width: 54px;
-  height: 54px;
-  opacity: 0.5;
-  pointer-events: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 54 54'%3E%3Cg fill='none' stroke='%23D4AF37' stroke-width='1.4'%3E%3Cpath d='M4 50 C 4 26, 26 4, 50 4'/%3E%3Cpath d='M12 50 C 12 30, 30 12, 50 12'/%3E%3Ccircle cx='10' cy='44' r='2.5' fill='%23D4AF37'/%3E%3Ccircle cx='44' cy='10' r='2.5' fill='%23D4AF37'/%3E%3Cpath d='M27 20 l3 5 5 3 -5 3 -3 5 -3 -5 -5 -3 5 -3 z' fill='%231E847F' stroke='none' opacity='.5'/%3E%3C/g%3E%3C/svg%3E");
-  background-size: contain;
-  background-repeat: no-repeat;
-}
-.arabesque::before {
-  top: 10px;
-  right: 10px;
-}
-.arabesque::after {
-  bottom: 10px;
-  left: 10px;
-  transform: rotate(180deg);
-}
-/* LTR mirror: corners follow the reading direction so the flourish never
-   sits on top of left-aligned labels. The account page is the only LTR
-   subtree (ticket 21), so the rule keys off that page, not <html> — an
-   inline dir="ltr" wrapper (a code or a timer) must not flip the flourish. */
-main[dir="ltr"] .arabesque::before {
-  right: auto;
-  left: 10px;
-}
-main[dir="ltr"] .arabesque::after {
-  left: auto;
-  right: 10px;
+.shadow-md,
+.shadow-lg,
+.shadow-xl {
+  box-shadow: var(--shadow-card);
 }
 
 /* MUST use background-color (never shorthand) so zellige survives */
 .card {
-  background-color: var(--surface);
-  border: 1px solid var(--border);
+  background-color: var(--color-paper-2);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+}
+
+/* ---- Fields (shared by the auth forms and every fieldCls consumer) ---- */
+.field {
+  width: 100%;
+  min-height: 2.75rem;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-field);
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+  padding-inline: var(--space-sm);
+  padding-block: var(--space-xs);
+  transition: border-color var(--dur-short), background-color var(--dur-short);
+}
+.field:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+.field[aria-invalid="true"] {
+  border-color: var(--color-error);
 }
 
 /* ---- Mode-aware solids (never raw text-white on primary) ----
    Ticket 17 tactile: face color + firm edge; press travels down and the
-   edge collapses; release springs back. Text colors below are the
-   contrast-verified mode-aware inks — do not change them. */
+   edge collapses; release springs back. Text colors are the preview's
+   mode-aware inks (--color-accent-ink / --color-secondary-ink). */
 .btn-primary {
   background: var(--face-primary);
-  color: #fff;
+  color: var(--color-accent-ink);
+  border-radius: var(--radius-control);
+  min-height: 2.5rem;
   box-shadow: 0 var(--tactile-depth) 0 var(--edge-primary);
   transform: translateY(0);
   transition:
@@ -467,16 +490,18 @@ main[dir="ltr"] .arabesque::after {
     color 200ms,
     opacity 200ms;
 }
+.btn-primary:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--face-primary) 88%, var(--color-ink));
+}
 .btn-primary:active:not(:disabled) {
   transform: translateY(var(--tactile-press));
   box-shadow: 0 1px 0 var(--edge-primary);
 }
-html.dark .btn-primary {
-  color: #1a1405;
-}
 .btn-secondary {
   background: var(--face-secondary);
-  color: #fff;
+  color: var(--color-secondary-ink);
+  border-radius: var(--radius-control);
+  min-height: 2.5rem;
   box-shadow: 0 var(--tactile-depth) 0 var(--edge-secondary);
   transform: translateY(0);
   transition:
@@ -486,26 +511,27 @@ html.dark .btn-primary {
     color 200ms,
     opacity 200ms;
 }
+.btn-secondary:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--face-secondary) 86%, var(--color-ink));
+}
 .btn-secondary:active:not(:disabled) {
   transform: translateY(var(--tactile-press));
   box-shadow: 0 1px 0 var(--edge-secondary);
 }
-html.dark .btn-secondary {
-  color: #052e22;
+.btn-block {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
 }
 .badge-primary {
-  background: var(--primary);
-  color: #fff;
-}
-html.dark .badge-primary {
-  color: #1a1405;
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
 }
 .badge-secondary {
-  background: var(--secondary);
-  color: #fff;
-}
-html.dark .badge-secondary {
-  color: #052e22;
+  background: var(--color-secondary);
+  color: var(--color-secondary-ink);
 }
 .user-bubble {
   background: color-mix(in srgb, var(--primary) 12%, white);
@@ -518,19 +544,17 @@ html.dark .user-bubble {
   color: #e5e0d8;
 }
 .toast-msg {
-  background: #2d2727;
-  color: #fff;
-}
-html.dark .toast-msg {
-  background: #d4af37;
-  color: #1a1405;
-}
-.muted-t {
-  color: var(--muted);
+  background: var(--color-ink);
+  color: var(--color-paper-2);
 }
 .gold-rule {
-  height: 2px;
-  background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklab, var(--color-gold-ink) 60%, transparent),
+    transparent
+  );
 }
 .skeleton {
   position: relative;
@@ -561,4 +585,539 @@ html.dark .toast-msg {
 }
 input[type="range"] {
   accent-color: var(--primary);
+}
+
+/* ---- Zellige tessellation (softened preview field) ---- */
+.zellige {
+  background-image: var(--zellige);
+  background-size: 112px 112px;
+}
+.zellige-veil {
+  position: relative;
+}
+.zellige-veil::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--color-paper);
+  opacity: 0.6;
+  pointer-events: none;
+}
+.zellige-veil > * {
+  position: relative;
+}
+
+/* ---- Horseshoe arch ---- */
+.arch {
+  border-radius: 150px 150px 20px 20px;
+}
+.arch-sm {
+  border-radius: 90px 90px 14px 14px;
+}
+.arch-frame {
+  position: relative;
+  border: 1.5px solid var(--border);
+}
+.arch-frame::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border: 1px solid var(--color-gold-ink);
+  opacity: 0.45;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.arch-img {
+  border-radius: 120px 120px 16px 16px;
+  overflow: hidden;
+  border: 1.5px solid var(--color-gold-ink);
+}
+
+/* Decorative gold corner brackets — the softened arabesque framing.
+   Four 30px hairline corners at 40% gold-ink opacity, symmetric in both
+   directions so the LTR account subtree needs no mirror rule. The
+   .ornate-corners alias is the preview's name for the same treatment. */
+.arabesque,
+.ornate-corners {
+  position: relative;
+}
+.arabesque::before,
+.ornate-corners::before {
+  content: "";
+  position: absolute;
+  inset: 10px;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0.4;
+  background:
+    linear-gradient(var(--color-gold-ink), var(--color-gold-ink)) top right / 30px 1px no-repeat,
+    linear-gradient(var(--color-gold-ink), var(--color-gold-ink)) top right / 1px 30px no-repeat,
+    linear-gradient(var(--color-gold-ink), var(--color-gold-ink)) top left / 30px 1px no-repeat,
+    linear-gradient(var(--color-gold-ink), var(--color-gold-ink)) top left / 1px 30px no-repeat,
+    linear-gradient(var(--color-gold-ink), var(--color-gold-ink)) bottom right / 30px 1px no-repeat,
+    linear-gradient(var(--color-gold-ink), var(--color-gold-ink)) bottom right / 1px 30px no-repeat,
+    linear-gradient(var(--color-gold-ink), var(--color-gold-ink)) bottom left / 30px 1px no-repeat,
+    linear-gradient(var(--color-gold-ink), var(--color-gold-ink)) bottom left / 1px 30px no-repeat;
+}
+
+/* Ornamental divider: gold hairline + eight-point diamond. */
+.ornament {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-block: 28px;
+  color: var(--color-gold-ink);
+}
+.ornament::before,
+.ornament::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  max-width: 220px;
+  background: linear-gradient(90deg, transparent, currentColor);
+  opacity: 0.55;
+}
+.ornament::after {
+  transform: scaleX(-1);
+}
+.ornament__mark {
+  position: relative;
+  width: 13px;
+  height: 13px;
+  border: 1px solid currentColor;
+  transform: rotate(45deg);
+  flex-shrink: 0;
+}
+.ornament__mark::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  background: currentColor;
+}
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-gold-ink);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.eyebrow::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: 1px solid currentColor;
+  transform: rotate(45deg);
+  background: color-mix(in oklab, currentColor 30%, transparent);
+}
+
+/* ---- Chrome: sticky masthead with the theme toggle in its utility slot ---- */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky-nav);
+  background: color-mix(in oklab, var(--color-paper) 92%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid color-mix(in oklab, var(--color-rule) 80%, var(--color-gold-ink));
+}
+.site-header::after {
+  content: "";
+  display: block;
+  height: 3px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklab, var(--color-gold-ink) 55%, transparent) 18%,
+    transparent 34%,
+    transparent 66%,
+    color-mix(in oklab, var(--color-gold-ink) 55%, transparent) 82%,
+    transparent
+  );
+  opacity: 0.45;
+}
+.site-header__inner {
+  max-width: var(--container);
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+  min-height: 4.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  text-decoration: none;
+  color: var(--color-ink);
+  flex-shrink: 0;
+}
+.brand__mark {
+  width: 2.15rem;
+  height: 2.15rem;
+  object-fit: contain;
+  background: transparent;
+  flex-shrink: 0;
+}
+.brand__type {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  line-height: 1;
+}
+.brand__word {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.375rem;
+  line-height: 1;
+}
+.brand__latin {
+  direction: ltr;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 0.54rem;
+  letter-spacing: 0.2em;
+  line-height: 1;
+  color: var(--color-gold-ink);
+}
+.site-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--text-sm, 0.875rem);
+  margin-inline-start: auto;
+}
+.site-nav a {
+  text-decoration: none;
+}
+.nav-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding-inline: var(--space-sm);
+  border-radius: var(--radius-control);
+  color: var(--color-ink-2);
+  white-space: nowrap;
+}
+.nav-link:hover {
+  color: var(--color-ink);
+  background: var(--color-paper-2);
+}
+.nav-link.is-active {
+  color: var(--color-accent);
+  font-weight: 700;
+}
+.site-header .btn-primary {
+  min-height: 2.75rem;
+  padding-inline: var(--space-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.nav-outline {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-inline: var(--space-md);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-field);
+  color: var(--color-ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.nav-outline:hover {
+  background: var(--color-paper-2);
+}
+.nav-menu {
+  border-top: 1px solid var(--color-rule);
+  background: var(--color-paper);
+  padding: var(--space-sm) var(--gutter) var(--space-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+}
+.nav-menu .nav-link {
+  min-height: 2.25rem;
+}
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  /* Stable width in both themes (ليلي / نهاري) — toggling never shifts layout. */
+  width: 5.5rem;
+  min-width: 5.5rem;
+  min-height: 2.5rem;
+  padding-inline: 10px;
+  white-space: nowrap;
+  border-radius: var(--radius-control);
+  border: 1px solid color-mix(in oklab, var(--color-field) 60%, transparent);
+  background: transparent;
+  color: var(--color-ink-2);
+  font-size: 0.875rem;
+  transition: background-color var(--dur-short), color var(--dur-short);
+}
+.theme-toggle::before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+  flex-shrink: 0;
+}
+.theme-toggle:hover {
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+}
+.site-header__inner > .theme-toggle {
+  margin-inline-start: 4px;
+  flex-shrink: 0;
+}
+.inline-link {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+
+/* ---- Footer: masthead colophon over the soft zellige field ---- */
+.site-footer {
+  border-top: 1px solid var(--color-rule);
+  background-color: var(--color-paper);
+  background-image:
+    linear-gradient(
+      color-mix(in oklab, var(--color-paper) 86%, transparent),
+      color-mix(in oklab, var(--color-paper) 86%, transparent)
+    ),
+    var(--zellige-soft);
+  background-size: auto, 112px 112px;
+}
+.site-footer__inner {
+  max-width: var(--container);
+  margin-inline: auto;
+  padding: var(--space-2xl) var(--gutter) var(--space-xl);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-lg);
+}
+.site-footer__line {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  margin-top: var(--space-2xs);
+}
+
+/* ---- Auth: one focused form card, no explanatory aside ---- */
+.auth-page {
+  display: grid;
+  place-items: center;
+  min-height: calc(100dvh - 4.5rem);
+  padding-block: var(--space-2xl);
+  padding-inline: var(--gutter);
+}
+.auth-single {
+  width: min(100%, 460px);
+  margin-inline: auto;
+}
+.auth-card {
+  background: var(--color-paper-2);
+  border: 1px solid var(--color-rule);
+  border-top-color: color-mix(in oklab, var(--color-rule) 80%, var(--color-gold-ink));
+  border-radius: var(--radius-card);
+  padding: var(--space-xl);
+  box-shadow: var(--shadow-card);
+}
+.auth-page form .btn-primary {
+  min-height: 3rem;
+  padding-inline: var(--space-lg);
+  font-weight: 700;
+}
+.auth-form-heading {
+  font-size: 1.375rem;
+  margin-bottom: 6px;
+}
+.auth-form-lede {
+  color: var(--color-muted);
+  font-size: 0.9rem;
+  margin-bottom: 24px;
+}
+.auth-form-note {
+  margin-bottom: 18px;
+  border: 1px solid var(--color-rule);
+  border-inline-start: 3px solid var(--color-gold-ink);
+  border-radius: var(--radius-card);
+  background: var(--color-paper);
+  padding: 12px 14px;
+  font-size: 0.875rem;
+  color: var(--color-ink-2);
+}
+.auth-alt {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--color-rule);
+  font-size: 0.875rem;
+  color: var(--color-muted);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 14px;
+}
+/* Sign-up only: the short muted platform note below the card. */
+.auth-note {
+  margin: 28px auto 0;
+  max-width: 46ch;
+  text-align: center;
+  font-size: 0.8rem;
+  line-height: 1.85;
+  color: var(--color-muted);
+}
+
+/* Password visibility sits opposite the LTR text start: the wrapper is
+   forced LTR, so the toggle pins to the field's inline-end (right) while
+   typed text starts at the left. */
+.password-wrap {
+  position: relative;
+  display: block;
+  direction: ltr;
+}
+.password-wrap .field {
+  text-align: left;
+  padding-inline-end: 5rem;
+  padding-inline-start: 12px;
+}
+.password-toggle {
+  position: absolute;
+  inset-inline-end: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-height: 1.9rem;
+  padding-inline: 10px;
+  border: 1px solid var(--color-rule);
+  border-radius: 6px;
+  background: var(--color-paper);
+  color: var(--color-ink-2);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.password-toggle:hover {
+  color: var(--color-ink);
+  background: var(--color-paper-3);
+}
+
+/* ---- Small screens: brand + theme toggle above the navigation ---- */
+@media (max-width: 48rem) {
+  .site-header__inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand theme"
+      "nav nav";
+    align-items: center;
+    gap: 4px 12px;
+    padding-block: 6px 8px;
+    min-height: 0;
+  }
+  .brand {
+    grid-area: brand;
+    justify-self: start;
+  }
+  .site-header__inner > .theme-toggle {
+    grid-area: theme;
+    justify-self: end;
+    margin: 0;
+  }
+  .site-nav {
+    grid-area: nav;
+    width: 100%;
+    margin: 0;
+    padding-top: 6px;
+    border-top: 1px solid var(--color-rule);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px 6px;
+  }
+  .site-nav .nav-link,
+  .site-nav .btn-primary,
+  .site-nav .nav-outline {
+    min-height: 2.25rem;
+    padding-inline: 10px;
+    font-size: 0.8125rem;
+  }
+  .site-header::after {
+    display: none;
+  }
+  .site-footer__inner {
+    padding: 40px var(--gutter) 28px;
+    gap: 16px;
+  }
+}
+@media (max-width: 40rem) {
+  .brand__mark {
+    width: 2rem;
+    height: 2rem;
+  }
+  .brand__word {
+    font-size: 1.15rem;
+  }
+  .brand__latin {
+    font-size: 0.48rem;
+    letter-spacing: 0.16em;
+  }
+  .theme-toggle {
+    width: 4.6rem;
+    min-width: 4.6rem;
+    min-height: 2.25rem;
+    padding-inline: 6px;
+    font-size: 0.75rem;
+  }
+  .site-nav .nav-link {
+    padding-inline: 8px;
+  }
+  .site-nav .nav-link.is-active {
+    background: color-mix(in oklab, var(--color-accent) 9%, transparent);
+  }
+
+  .auth-page {
+    padding-block: 16px 28px;
+    padding-inline: 12px;
+    place-items: start stretch;
+  }
+  .auth-card {
+    padding: 20px 18px;
+  }
+  .auth-note {
+    margin-top: 18px;
+    font-size: 0.74rem;
+    max-width: none;
+  }
+  .auth-form-heading {
+    font-size: 1.2rem;
+  }
+  .auth-form-lede {
+    font-size: 0.84rem;
+    margin-bottom: 16px;
+  }
+  .auth-alt {
+    margin-top: 16px;
+    padding-top: 14px;
+    gap: 6px 10px;
+  }
+  .ornament {
+    margin-block: 4px;
+  }
+  .arabesque::before,
+  .ornate-corners::before {
+    inset: 7px;
+  }
 }

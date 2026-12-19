@@ -93,7 +93,7 @@ export function LessonManagePage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 pt-28 sm:px-6">
+    <main className="mx-auto w-full max-w-3xl px-4 pt-10 sm:px-6">
       <Link to={`/teach/courses/${courseId}`} className="text-sm underline">
         → إدارة الدروس
       </Link>

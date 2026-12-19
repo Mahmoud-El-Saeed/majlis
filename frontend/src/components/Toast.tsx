@@ -67,7 +67,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={{ toast }}>
       {children}
       {/* Offset above the FAB layer so messages never cover the primary action. */}
-      <div className="fixed bottom-24 inset-x-0 z-50 flex flex-col items-center gap-2 px-4" aria-live="polite">
+      <div className="fixed bottom-24 inset-x-0 z-[var(--z-toast)] flex flex-col items-center gap-2 px-4" aria-live="polite">
         {items.map((t) => (
           <div
             key={t.id}

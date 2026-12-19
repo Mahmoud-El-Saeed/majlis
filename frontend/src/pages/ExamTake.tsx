@@ -250,7 +250,7 @@ export function ExamTakePage() {
   })()
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 pt-28 sm:px-6">
+    <main className="mx-auto w-full max-w-3xl px-4 pt-10 sm:px-6">
       {exam.isPending && <Skeleton label={str.loadingExam} className="mt-3 h-40 rounded-2xl" />}
       {exam.isError && (
         <ErrorCard

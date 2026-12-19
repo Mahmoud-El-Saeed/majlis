@@ -61,7 +61,7 @@ export function ChatPage() {
   const title = writerCourse.data?.title ?? myEnrollment.data?.course_title ?? null
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 pt-28 sm:px-6">
+    <main className="mx-auto w-full max-w-3xl px-4 pt-10 sm:px-6">
       {title && (
         <h1 dir="auto" className="font-heading text-3xl font-bold">
           {title}

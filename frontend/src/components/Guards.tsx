@@ -51,7 +51,7 @@ export function RequireApproved({
   const status = enrollment.data === null ? null : (enrollment.data?.status ?? null)
   if (!canViewContent(status ?? undefined)) {
     return (
-      <main className="mx-auto max-w-md px-4 pt-28 text-center">
+      <main className="mx-auto max-w-md px-4 pt-10 text-center">
         <div className="card rounded-2xl p-5">
           {status ? (
             <p>

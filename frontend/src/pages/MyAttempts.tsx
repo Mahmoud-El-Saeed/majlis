@@ -43,7 +43,7 @@ export function MyAttemptsPage() {
     (exam.error instanceof ApiError ? exam.error.detail : '')
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 pt-28 sm:px-6">
+    <main className="mx-auto w-full max-w-3xl px-4 pt-10 sm:px-6">
       <h1 className="font-heading text-2xl font-bold">{str.myAttempts}</h1>
       {forbidden && (
         <p role="alert" className="card mt-3 rounded-2xl p-3 text-sm">

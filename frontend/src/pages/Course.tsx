@@ -98,7 +98,7 @@ export function CoursePage() {
 
   if (gatedStatus) {
     return (
-      <main className="mx-auto w-full max-w-3xl px-4 pt-28 sm:px-6">
+      <main className="mx-auto w-full max-w-3xl px-4 pt-10 sm:px-6">
         {title && (
           <h1 dir="auto" className="font-heading text-3xl font-bold">
             {title}
@@ -111,7 +111,7 @@ export function CoursePage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 pt-28 sm:px-6 lg:px-8">
+    <main className="mx-auto w-full max-w-6xl px-4 pt-10 sm:px-6 lg:px-8">
       {course.data && <h1 className="font-heading text-3xl font-bold">{course.data.title}</h1>}
       <StarDivider />
       {myEnrollment.isError && (
@@ -390,7 +390,7 @@ export function LessonPage() {
   const showPages = course.data ? courseHasBook(course.data) : false
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 pt-28 sm:px-6">
+    <main className="mx-auto w-full max-w-3xl px-4 pt-10 sm:px-6">
       {lesson.isPending && <Skeleton label="جار تحميل الدرس" className="h-40 rounded-2xl" />}
       {lesson.data && (
         <>

@@ -6,19 +6,19 @@ import { api } from '../api/http'
 import type { InviteLookupOut } from '../api/types'
 import { useAuth } from '../features/auth/AuthContext'
 import { inviteStatusAr, localizeDetail, str } from '../i18n'
-import { ThemeToggle } from '../components/ThemeToggle'
 import { useToast } from '../components/Toast'
 
-export const fieldCls =
-  'w-full rounded-xl border px-3 py-2 transition-ui focus:outline-none'
-export const fieldStyle = { backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }
-export const btnPrimary = 'btn-primary transition-ui w-full rounded-xl px-4 py-2 font-bold'
+export const fieldCls = 'field'
+export const fieldStyle = {}
+export const btnPrimary = 'btn-primary transition-ui btn-block font-bold'
 
-// Ticket 24: password field with a show/hide control. The label lives
-// OUTSIDE this wrapper (htmlFor + id at the call site) so the toggle
-// button's own text never folds into the input's accessible name — the
-// input is announced as exactly its field label, and the toggle stays a
-// separate, clearly named control.
+// Ticket 24 + Hallmark 01: password field with a show/hide control. The
+// label lives OUTSIDE this wrapper (htmlFor + id at the call site) so the
+// toggle button's own text never folds into the input's accessible name —
+// the input is announced as exactly its field label, and the toggle stays
+// a separate, clearly named control. The wrapper is forced LTR (see
+// .password-wrap) so the pill pins to the field's right edge, opposite
+// the LTR text start, instead of overlapping the typed password.
 export function PasswordField({
   id,
   value,
@@ -36,7 +36,7 @@ export function PasswordField({
 }) {
   const [show, setShow] = useState(false)
   return (
-    <span className="relative block">
+    <span className="password-wrap" dir="ltr">
       <input
         id={id}
         type={show ? 'text' : 'password'}
@@ -47,47 +47,64 @@ export function PasswordField({
         autoComplete={autoComplete}
         aria-invalid={ariaInvalid}
         dir="ltr"
-        className={`${fieldCls} pe-12 text-left`}
-        style={fieldStyle}
+        className="field"
       />
       <button
         type="button"
         onClick={() => setShow((s) => !s)}
         aria-pressed={show}
         aria-label={show ? str.hidePassword : str.showPassword}
-        className="transition-ui clickable absolute end-2 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-lg border"
-        style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
+        className="password-toggle transition-ui clickable"
       >
-        {show ? (
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
-            <path d="M6.61 6.61A13.5 13.5 0 0 0 1 12s4 8 11 8a9.74 9.74 0 0 0 5.39-1.61" />
-            <line x1="2" y1="2" x2="22" y2="22" />
-            <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
-          </svg>
-        ) : (
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M2 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8" />
-            <circle cx="12" cy="12" r="3" />
-          </svg>
-        )}
+        {show ? str.hidePasswordShort : str.showPasswordShort}
       </button>
     </span>
   )
 }
 
-export function AuthCard({ title, children }: { title: string; children: React.ReactNode }) {
+// Hallmark 01: one focused form card, no explanatory aside. The theme
+// toggle lives in the header now. Only sign-up passes `note` — the small
+// muted platform description below its card.
+export function AuthCard({
+  title,
+  lede,
+  note,
+  children,
+}: {
+  title: string
+  lede?: string
+  note?: string
+  children: React.ReactNode
+}) {
   return (
-    <main className="mx-auto w-full max-w-md px-4 pt-28 sm:px-6">
-      <div className="card arabesque rounded-2xl p-6">
-        <div className="mb-1 flex items-center justify-between gap-2">
-          <h1 className="font-heading text-2xl font-bold">{title}</h1>
-          <ThemeToggle />
+    <main className="auth-page">
+      <div className="auth-single">
+        <div className="auth-card ornate-corners">
+          <h1 className="auth-form-heading">{title}</h1>
+          {lede && <p className="auth-form-lede">{lede}</p>}
+          {children}
         </div>
-        <div className="gold-rule mb-4" />
-        {children}
+        {note && <p className="auth-note">{note}</p>}
       </div>
     </main>
+  )
+}
+
+// The auth card footer: a muted prefix plus switch links, shared by every
+// auth page so the five cards cannot drift apart visually.
+function AuthAlt({ prefix, links }: { prefix: string; links: { to: string; label: string }[] }) {
+  return (
+    <p className="auth-alt">
+      <span>{prefix}</span>
+      {links.map((link, i) => (
+        <span key={link.to} className="contents">
+          {i > 0 && <span aria-hidden="true">|</span>}
+          <Link to={link.to} className="inline-link">
+            {link.label}
+          </Link>
+        </span>
+      ))}
+    </p>
   )
 }
 
@@ -108,7 +125,7 @@ export function LoginPage() {
       : '/dashboard'
 
   return (
-    <AuthCard title={str.login}>
+    <AuthCard title={str.loginWelcome} lede={str.loginLede}>
       <form
         noValidate
         onSubmit={async (e) => {
@@ -139,7 +156,9 @@ export function LoginPage() {
           <input
             type="email"
             required
+            dir="ltr"
             autoComplete="email"
+            placeholder={str.emailPlaceholder}
             value={email}
             onChange={(e) => {
               setEmail(e.target.value)
@@ -151,9 +170,14 @@ export function LoginPage() {
           />
         </label>
         <div className="mb-4 block">
-          <label htmlFor="login-password" className="mb-1 block text-sm">
-            {str.password}
-          </label>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label htmlFor="login-password" className="text-sm">
+              {str.password}
+            </label>
+            <Link to="/reset" className="inline-link text-sm">
+              {str.forgotPassword}
+            </Link>
+          </div>
           <PasswordField
             id="login-password"
             value={password}
@@ -166,7 +190,7 @@ export function LoginPage() {
           />
         </div>
         {err && (
-          <div role="alert" className="card mb-3 rounded-2xl p-3 text-sm" style={{ borderColor: 'var(--secondary)' }}>
+          <div role="alert" className="card mb-3 p-3 text-sm" style={{ borderColor: 'var(--secondary)' }}>
             <p className="font-bold" style={{ color: 'var(--secondary)' }}>
               تعذّر تسجيل الدخول
             </p>
@@ -187,21 +211,18 @@ export function LoginPage() {
           {str.login}
         </button>
       </form>
-      <p className="mt-4 text-center text-sm">
-        <Link to="/signup" className="underline">
-          {str.signup}
-        </Link>{' '}
-        ·{' '}
-        <Link to="/reset" className="underline">
-          {str.reset}
-        </Link>
-      </p>
+      <AuthAlt
+        prefix={str.noAccountYet}
+        links={[
+          { to: '/signup', label: str.signup },
+          { to: '/reset', label: str.reset },
+        ]}
+      />
     </AuthCard>
   )
 }
 
 export function SignupPage() {
-  const nav = useNavigate()
   const { toast } = useToast()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -214,7 +235,7 @@ export function SignupPage() {
   const canSubmit = email.trim() !== '' && match && longEnough
 
   return (
-    <AuthCard title={str.signup}>
+    <AuthCard title={str.signup} lede={str.signupLede} note={str.signupNote}>
       {done ? (
         <>
           <p role="status">تم إنشاء الحساب — تحقق من بريدك لتفعيل الحساب ثم سجّل الدخول.</p>
@@ -252,26 +273,26 @@ export function SignupPage() {
         >
           <label className="mb-3 block">
             <span className="mb-1 block text-sm">{str.email}</span>
-            <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={fieldCls} style={fieldStyle} />
+            <input type="email" required dir="ltr" autoComplete="email" placeholder={str.emailPlaceholder} value={email} onChange={(e) => setEmail(e.target.value)} className={fieldCls} style={fieldStyle} />
           </label>
           <label className="mb-3 block">
             <span className="mb-1 block text-sm">{str.fullName}</span>
-            <input value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="name" className={fieldCls} style={fieldStyle} />
+            <input value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="name" placeholder={str.fullNamePlaceholder} className={fieldCls} style={fieldStyle} />
           </label>
           <div className="mb-3 block">
             <label htmlFor="signup-password" className="mb-1 block text-sm">
               {str.passwordMinLabel}
             </label>
             <PasswordField id="signup-password" value={password} onChange={setPassword} autoComplete="new-password" minLength={8} />
+            <div className="mt-2">
+              <PasswordStrength value={password} />
+            </div>
           </div>
           <div className="mb-3 block">
             <label htmlFor="signup-confirm" className="mb-1 block text-sm">
               {str.confirmPassword}
             </label>
             <PasswordField id="signup-confirm" value={confirm} onChange={setConfirm} autoComplete="new-password" ariaInvalid={confirm !== '' && !match} />
-          </div>
-          <div className="mb-4">
-            <PasswordStrength value={password} />
           </div>
           {confirm !== '' && !match && (
             <p role="alert" className="mb-3 text-sm" style={{ color: 'var(--secondary)' }}>
@@ -288,11 +309,13 @@ export function SignupPage() {
           </button>
         </form>
       )}
-      <p className="mt-4 text-center text-sm">
-        <button type="button" className="underline" onClick={() => nav('/login')}>
-          {str.login}
-        </button>
-      </p>
+      <AuthAlt
+        prefix={str.hasAccount}
+        links={[
+          { to: '/login', label: str.login },
+          { to: '/reset', label: str.reset },
+        ]}
+      />
     </AuthCard>
   )
 }
@@ -328,9 +351,11 @@ export function VerifyPage() {
   }, [token, submitToken])
 
   return (
-    <AuthCard title={str.verify}>
+    <AuthCard title={str.verify} lede={str.verifyLede}>
       {hintEmail && state !== 'ok' && (
-        <p className="muted-t mb-3 text-sm">رمز التفعيل المرسل إلى <span dir="ltr">{hintEmail}</span></p>
+        <p className="auth-form-note">
+          {str.verifySentTo} <span dir="ltr" className="font-bold">{hintEmail}</span>
+        </p>
       )}
       <form
         noValidate
@@ -341,7 +366,7 @@ export function VerifyPage() {
       >
         <label className="mb-4 block">
           <span className="mb-1 block text-sm">رمز التفعيل</span>
-          <input value={token} onChange={(e) => setToken(e.target.value)} id="verify-token" name="token" dir="ltr" className={fieldCls} style={fieldStyle} required />
+          <input value={token} onChange={(e) => setToken(e.target.value)} id="verify-token" name="token" dir="ltr" autoComplete="one-time-code" placeholder={str.verifyTokenPlaceholder} className={fieldCls} style={fieldStyle} required />
         </label>
         {state === 'ok' && <p role="status">تم التفعيل — سجّل الدخول الآن.</p>}
         {state === 'fail' && (
@@ -353,11 +378,13 @@ export function VerifyPage() {
           {str.verify}
         </button>
       </form>
-      <p className="mt-4 text-center text-sm">
-        <Link to="/login" className="underline">
-          {str.login}
-        </Link>
-      </p>
+      <AuthAlt
+        prefix={str.hasVerifiedAccount}
+        links={[
+          { to: '/login', label: str.login },
+          { to: '/signup', label: str.signup },
+        ]}
+      />
     </AuthCard>
   )
 }
@@ -373,7 +400,7 @@ export function ResetPage() {
 
   if (token) {
     return (
-      <AuthCard title="كلمة مرور جديدة">
+      <AuthCard title={str.newPasswordTitle}>
         {done ? (
           <p role="status">تم التحديث — سجّل الدخول.</p>
         ) : (
@@ -406,7 +433,7 @@ export function ResetPage() {
               </p>
             )}
             <button type="submit" className={btnPrimary}>
-              حفظ
+              {str.saveIdle}
             </button>
           </form>
         )}
@@ -415,7 +442,7 @@ export function ResetPage() {
   }
 
   return (
-    <AuthCard title={str.reset}>
+    <AuthCard title={str.forgotPassword} lede={str.resetLede}>
       {sent ? (
         <p role="status">إن كان البريد مسجلًا ستصلك رسالة — تحقق من صندوقك.</p>
       ) : (
@@ -435,7 +462,7 @@ export function ResetPage() {
         >
           <label className="mb-4 block">
             <span className="mb-1 block text-sm">{str.email}</span>
-            <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className={fieldCls} style={fieldStyle} />
+            <input type="email" required dir="ltr" autoComplete="email" placeholder={str.emailPlaceholder} value={email} onChange={(e) => setEmail(e.target.value)} className={fieldCls} style={fieldStyle} />
           </label>
           {emailErr && (
             <p role="alert" className="mb-3 text-sm" style={{ color: 'var(--secondary)' }}>
@@ -443,10 +470,17 @@ export function ResetPage() {
             </p>
           )}
           <button type="submit" className={btnPrimary}>
-            إرسال الرابط
+            {str.resetSendLink}
           </button>
         </form>
       )}
+      <AuthAlt
+        prefix={str.rememberedPassword}
+        links={[
+          { to: '/login', label: str.login },
+          { to: '/signup', label: str.signup },
+        ]}
+      />
     </AuthCard>
   )
 }
@@ -519,11 +553,11 @@ export function InviteAcceptPage() {
 
   if (token === '') {
     return (
-      <AuthCard title="قبول دعوة معلم">
+      <AuthCard title={str.inviteTitle}>
         <p role="alert" className="mb-3 text-sm" style={{ color: 'var(--secondary)' }}>
           رابط الدعوة ناقص الرمز — افتح الرابط الكامل من بريد الدعوة.
         </p>
-        <Link to="/login" className="underline">
+        <Link to="/login" className="inline-link">
           {str.login}
         </Link>
       </AuthCard>
@@ -532,7 +566,7 @@ export function InviteAcceptPage() {
 
   if (lookup.isPending) {
     return (
-      <AuthCard title="قبول دعوة معلم">
+      <AuthCard title={str.inviteTitle}>
         <p role="status" className="text-sm">
           جار التحقق من الدعوة…
         </p>
@@ -545,7 +579,7 @@ export function InviteAcceptPage() {
     const message = e instanceof ApiError ? localizeDetail(e.detail) : str.unexpectedError
     const isUnknownLink = e instanceof ApiError && e.status === 404
     return (
-      <AuthCard title="قبول دعوة معلم">
+      <AuthCard title={str.inviteTitle}>
         <p role="alert" className="mb-3 text-sm" style={{ color: 'var(--secondary)' }}>
           {message}
         </p>
@@ -558,7 +592,7 @@ export function InviteAcceptPage() {
             {str.retry}
           </button>
         )}
-        <Link to="/login" className="underline">
+        <Link to="/login" className="inline-link">
           {str.login}
         </Link>
       </AuthCard>
@@ -568,7 +602,7 @@ export function InviteAcceptPage() {
   const invite = lookup.data
   if (!invite) {
     return (
-      <AuthCard title="قبول دعوة معلم">
+      <AuthCard title={str.inviteTitle}>
         <p role="status" className="text-sm">
           جار التحقق من الدعوة…
         </p>
@@ -578,14 +612,14 @@ export function InviteAcceptPage() {
 
   if (invite.status !== 'active') {
     return (
-      <AuthCard title="قبول دعوة معلم">
-        <p className="mb-3 text-sm">
-          الدعوة موجّهة إلى <span dir="ltr" className="font-bold">{invite.email}</span>
+      <AuthCard title={str.inviteTitle}>
+        <p className="auth-form-note">
+          {str.inviteDirectedTo} <span dir="ltr" className="font-bold">{invite.email}</span>
         </p>
         <p role="alert" className="mb-3 text-sm" style={{ color: 'var(--secondary)' }}>
           {inviteStatusAr[invite.status]}
         </p>
-        <Link to="/login" className="underline">
+        <Link to="/login" className="inline-link">
           {str.login}
         </Link>
       </AuthCard>
@@ -593,9 +627,9 @@ export function InviteAcceptPage() {
   }
 
   return (
-    <AuthCard title="قبول دعوة معلم">
-      <p className="mb-3 text-sm">
-        الدعوة موجّهة إلى <span dir="ltr" className="font-bold">{invite.email}</span>
+    <AuthCard title={str.inviteTitle} lede={str.inviteLede}>
+      <p className="auth-form-note">
+        {str.inviteDirectedTo} <span dir="ltr" className="font-bold">{invite.email}</span>
       </p>
       <form
         noValidate
@@ -630,6 +664,7 @@ export function InviteAcceptPage() {
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             autoComplete="name"
+            placeholder={str.fullNamePlaceholder}
             className={fieldCls}
             style={fieldStyle}
           />
@@ -660,9 +695,10 @@ export function InviteAcceptPage() {
           </p>
         )}
         <button type="submit" disabled={!canSubmit} className={btnPrimary}>
-          قبول وإنشاء الحساب
+          {str.inviteSubmit}
         </button>
       </form>
+      <AuthAlt prefix={str.hasAccount} links={[{ to: '/login', label: str.login }]} />
     </AuthCard>
   )
 }
