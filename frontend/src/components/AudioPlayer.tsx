@@ -229,7 +229,7 @@ export function AudioPlayer({
           <Star8 size={26} className="cassette-reel-star" />
         </span>
       </div>
-      <div className="flex items-center gap-4">
+      <div className="cassette-row flex items-center gap-4">
         <motion.button
           type="button"
           onClick={() => void toggle()}
@@ -249,7 +249,7 @@ export function AudioPlayer({
             </svg>
           )}
         </motion.button>
-        <span dir="ltr" className="text-xs tabular-nums">
+        <span dir="ltr" className="cassette-time text-xs tabular-nums">
           {fmt(progress)}
         </span>
         <input
@@ -263,18 +263,17 @@ export function AudioPlayer({
           aria-label="التقدم"
           aria-valuetext={`${fmt(progress)} من ${fmt(duration)}`}
         />
-        <span dir="ltr" className="text-xs tabular-nums">
+        <span dir="ltr" className="cassette-time text-xs tabular-nums">
           {fmt(duration)}
         </span>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+      <div className="cassette-tools mt-2 flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => skip(-SKIP_SECONDS)}
           disabled={!duration}
           aria-label={str.skipBack}
-          className="transition-ui clickable flex items-center gap-1 rounded-lg border px-3 py-1 text-xs font-bold"
-          style={{ borderColor: 'var(--border)' }}
+          className="cassette-tool transition-ui clickable"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
@@ -287,8 +286,7 @@ export function AudioPlayer({
           onClick={() => skip(SKIP_SECONDS)}
           disabled={!duration}
           aria-label={str.skipForward}
-          className="transition-ui clickable flex items-center gap-1 rounded-lg border px-3 py-1 text-xs font-bold"
-          style={{ borderColor: 'var(--border)' }}
+          className="cassette-tool transition-ui clickable"
         >
           <span dir="ltr">10</span>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -302,8 +300,7 @@ export function AudioPlayer({
             value={rate}
             onChange={(e) => setRate(Number(e.target.value))}
             aria-label={str.playbackSpeed}
-            className="transition-ui clickable rounded-lg border px-2 py-1 text-xs font-bold"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
+            className="cassette-select transition-ui clickable"
           >
             {PLAYBACK_RATES.map((r) => (
               <option key={r} value={r}>
@@ -350,8 +347,7 @@ export function AudioPlayer({
       </div>
       {cues.length > 0 && (
         <div
-          className="caption-overlay mt-3 flex min-h-12 items-center justify-center rounded-xl border p-2 text-center text-sm leading-relaxed"
-          style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}
+          className="cassette-caption caption-overlay mt-3 flex min-h-12 items-center justify-center rounded-xl border p-2 text-center text-sm leading-relaxed"
           dir="rtl"
           role="status"
           aria-live="polite"

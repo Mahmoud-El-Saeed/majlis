@@ -1,12 +1,18 @@
 import type { EnrollmentStatus, LessonStatus, WindowStatus } from '../api/types'
 import { enrollmentBadge } from '../features/enrollment/gates'
 
+// Hallmark ticket 02: preview badge scale (badge--accent/warn/danger/neutral)
+// replaces the old badge-primary/secondary pills; Arabic labels unchanged.
+
+const enrollmentVariant: Record<EnrollmentStatus, string> = {
+  pending: 'badge--warn',
+  approved: 'badge--accent',
+  rejected: 'badge--danger',
+  blocked: 'badge--danger',
+}
+
 export function EnrollmentBadge({ status }: { status: EnrollmentStatus }) {
-  return (
-    <span className="badge-primary transition-ui inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold">
-      {enrollmentBadge(status)}
-    </span>
-  )
+  return <span className={`badge ${enrollmentVariant[status]} transition-ui`}>{enrollmentBadge(status)}</span>
 }
 
 const lessonAr: Record<LessonStatus, string> = {
@@ -15,13 +21,14 @@ const lessonAr: Record<LessonStatus, string> = {
   ready: 'جاهز',
 }
 
+const lessonVariant: Record<LessonStatus, string> = {
+  pending: 'badge--neutral',
+  processing: 'badge--warn',
+  ready: 'badge--accent',
+}
+
 export function LessonBadge({ status }: { status: LessonStatus }) {
-  const cls = status === 'ready' ? 'badge-primary' : 'badge-secondary'
-  return (
-    <span className={`${cls} transition-ui inline-flex items-center rounded-full px-3 py-1 text-xs font-bold`}>
-      {lessonAr[status]}
-    </span>
-  )
+  return <span className={`badge ${lessonVariant[status]} transition-ui`}>{lessonAr[status]}</span>
 }
 
 const windowAr: Record<WindowStatus, string> = {
@@ -30,13 +37,12 @@ const windowAr: Record<WindowStatus, string> = {
   closed: 'مغلق',
 }
 
+const windowVariant: Record<WindowStatus, string> = {
+  open: 'badge--accent',
+  upcoming: 'badge--warn',
+  closed: 'badge--neutral',
+}
+
 export function WindowBadge({ status }: { status: WindowStatus }) {
-  return (
-    <span
-      className="transition-ui inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold"
-      style={{ borderColor: 'var(--gold)' }}
-    >
-      {windowAr[status]}
-    </span>
-  )
+  return <span className={`badge ${windowVariant[status]} transition-ui`}>{windowAr[status]}</span>
 }

@@ -37,7 +37,7 @@ function renderDashboard() {
 
 async function openJoin() {
   fireEvent.click(screen.getByRole('button', { name: 'انضم برمز السلسلة' }))
-  await screen.findByRole('dialog', { name: 'انضم برمز السلسلة' })
+  await screen.findByRole('dialog', { name: 'الانضمام إلى حلقة برمزها' })
 }
 
 // Integration: enrollment flow entry — empty dashboard shows Arabic empty
@@ -58,6 +58,10 @@ describe('dashboard enrollment entry', () => {
     expect(screen.queryByLabelText('الرمز')).not.toBeInTheDocument()
     await openJoin()
     expect(screen.getByLabelText('الرمز')).toHaveAttribute('dir', 'ltr')
+    // Ticket 02 join dialog: preview lede + where-to-find-the-code hint.
+    expect(screen.getByText('أدخل رمز الحلقة الذي شاركه معك شيخك. يُرسل طلبك إلى الشيخ، ولا تظهر دروس الحلقة إلا بعد موافقته.')).toBeInTheDocument()
+    expect(screen.getByText('تجد الرمز عند الشيخ أو في رسالة الدعوة.')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'الانضمام إلى حلقة برمزها' }).className).toContain('join-dialog')
   })
 
   it('hides the name field when the account already has a name', async () => {

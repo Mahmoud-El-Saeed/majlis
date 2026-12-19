@@ -16,7 +16,7 @@ export function SearchBox({
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-sm">{str.search}</span>
+      <span className="field-label">{str.search}</span>
       <span className="relative block">
         <input
           value={value}

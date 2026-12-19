@@ -5,6 +5,7 @@ import { api } from '../api/http'
 import type { AttemptOut, StudentExamDetailOut } from '../api/types'
 import { localizeExamError, str } from '../i18n'
 import { ErrorCard } from '../components/ErrorCard'
+import { NumberBadge } from '../components/NumberBadge'
 import { Skeleton } from '../components/Skeleton'
 import {
   attemptResultLabel,
@@ -44,7 +45,12 @@ export function MyAttemptsPage() {
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 pt-10 sm:px-6">
-      <h1 className="font-heading text-2xl font-bold">{str.myAttempts}</h1>
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">{str.myAttempts}</h1>
+          {exam.data?.title && <p className="page-lede">{str.myAttemptsLede(exam.data.title)}</p>}
+        </div>
+      </div>
       {forbidden && (
         <p role="alert" className="card mt-3 rounded-2xl p-3 text-sm">
           {localizeExamError(forbiddenDetail)}
@@ -75,26 +81,36 @@ export function MyAttemptsPage() {
         </div>
       )}
       {rows.length > 0 && (
-        <ul className="mt-3 grid gap-3">
-          {rows.map((a) => {
+        <ul className="row-list">
+          {rows.map((a, i) => {
             const result = attemptResultLabel(a)
             return (
-              <li key={a.id} className="card rounded-2xl p-4 text-sm">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span>{formatArabicDateTime(a.submitted_at ?? a.started_at)}</span>
-                  <span className="badge-primary rounded-full px-3 py-1 text-xs font-bold">
-                    {attemptStatusLabel(a.status)}
-                  </span>
-                  {result && <span className="muted-t">{result}</span>}
-                  {canResumeAttempt(a) && (
-                    <Link
-                      to={`/exams/${id}`}
-                      className="btn-primary transition-ui ms-auto rounded-xl px-4 py-1.5"
-                    >
-                      {str.resume}
-                    </Link>
-                  )}
+              <li key={a.id}>
+                <div className="flex items-start gap-3 row-main">
+                  <NumberBadge n={i + 1} />
+                  <div className="grow">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`badge ${
+                          a.status === 'in_progress'
+                            ? 'badge--accent'
+                            : a.status === 'submitted'
+                              ? 'badge--warn'
+                              : 'badge--neutral'
+                        } transition-ui`}
+                      >
+                        {attemptStatusLabel(a.status)}
+                      </span>
+                      {result && <span className="muted-t">{result}</span>}
+                    </div>
+                    <p className="muted small mt-1">{formatArabicDateTime(a.submitted_at ?? a.started_at)}</p>
+                  </div>
                 </div>
+                {canResumeAttempt(a) && (
+                  <Link to={`/exams/${id}`} className="btn-primary btn-sm transition-ui">
+                    {str.resume}
+                  </Link>
+                )}
               </li>
             )
           })}

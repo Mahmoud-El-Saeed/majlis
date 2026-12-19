@@ -16,11 +16,10 @@ import { EnrollmentBadge } from '../components/Badges'
 import { enrollmentStatusHint } from '../components/EnrollmentStatusCard'
 import { NumberBadge } from '../components/NumberBadge'
 import { SearchBox } from '../components/SearchBox'
-import { StarDivider } from '../components/Star8'
 import emptyCourses from '../assets/empty-courses.svg'
-import { btnPrimary, fieldCls, fieldStyle } from './Auth'
+import { fieldCls, fieldStyle } from './Auth'
 
-export function JoinBox({ onJoined }: { onJoined: () => void }) {
+export function JoinBox({ onJoined, onCancel }: { onJoined: () => void; onCancel?: () => void }) {
   const { toast } = useToast()
   const { user } = useAuth()
   const [code, setCode] = useState('')
@@ -28,6 +27,7 @@ export function JoinBox({ onJoined }: { onJoined: () => void }) {
   const [phone, setPhone] = useState('')
   const [note, setNote] = useState('')
   const [err, setErr] = useState<string | null>(null)
+  const [sent, setSent] = useState(false)
   // The account already carries the display name (set at signup, editable in
   // /account) — ask for it only when the account has none yet.
   const accountName = user?.full_name?.trim() || ''
@@ -43,7 +43,9 @@ export function JoinBox({ onJoined }: { onJoined: () => void }) {
       setPhone('')
       setNote('')
       setErr(null)
-      onJoined()
+      // Preview dialog: in-dialog success panel (تم closes via onJoined);
+      // the toast stays as the same feedback in toast form.
+      setSent(true)
       toast(str.joinToastSuccess)
     },
     onError: (e) => {
@@ -52,6 +54,19 @@ export function JoinBox({ onJoined }: { onJoined: () => void }) {
       if (e instanceof ApiError && e.status === 429) toast(msg)
     },
   })
+
+  if (sent) {
+    return (
+      <div>
+        <p role="status">{str.joinSent}</p>
+        <div className="join-dialog__actions">
+          <button type="button" onClick={onJoined} className="btn-primary transition-ui">
+            {str.joinDone}
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <form
@@ -73,6 +88,7 @@ export function JoinBox({ onJoined }: { onJoined: () => void }) {
         })
       }}
     >
+      <p className="mb-3">{str.joinDialogLede}</p>
       <label className="mb-2 block">
         <span className="mb-1 block text-sm">الرمز</span>
         <input
@@ -84,6 +100,7 @@ export function JoinBox({ onJoined }: { onJoined: () => void }) {
           style={fieldStyle}
         />
       </label>
+      <p className="field-hint mb-2">{str.joinCodeHint}</p>
       {accountName === '' ? (
         <label className="mb-3 block">
           <span className="mb-1 block text-sm">الاسم المعروض للشيخ</span>
@@ -130,9 +147,14 @@ export function JoinBox({ onJoined }: { onJoined: () => void }) {
             {err}
           </p>
         )}
-        <button type="submit" disabled={join.isPending} className={btnPrimary}>
-          {str.join}
-        </button>
+        <div className="join-dialog__actions">
+          <button type="submit" disabled={join.isPending} className="btn-primary transition-ui">
+            {str.joinSubmit}
+          </button>
+          <button type="button" onClick={onCancel} className="btn-secondary transition-ui">
+            {str.cancel}
+          </button>
+        </div>
       </form>
   )
 }
@@ -153,10 +175,13 @@ export function DashboardPage() {
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pt-10 sm:px-6 lg:px-8">
-      <h1 className="font-heading mb-1 text-3xl font-bold">{str.myCourses}</h1>
-      <StarDivider />
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">{str.myCourses}</h1>
+        </div>
+      </div>
       {dash.data && dash.data.items.length > 0 && (
-        <div className="mt-4">
+        <div className="field-group search-box">
           <SearchBox value={query} onChange={setQuery} placeholder={str.searchCoursesPlaceholder} />
         </div>
       )}
@@ -187,46 +212,49 @@ export function DashboardPage() {
             </div>
           )}
           {dash.data && dash.data.items.length > 0 && visibleItems.length === 0 && (
-            <div className="card rounded-2xl p-6 text-center">
-              <p className="muted-t">{str.noResults}</p>
-            </div>
+            <p className="search-empty">{str.noResults}</p>
           )}
-          <ul className="grid gap-4 sm:grid-cols-2">
+          <ul className="row-list">
             {visibleItems.map(({ item: it, n }) => (
-              <li key={it.course.id} className="card arabesque rounded-2xl p-5">
-                <div className="flex items-center gap-2">
+              <li key={it.course.id}>
+                <div className="flex items-start gap-4 row-main">
                   <NumberBadge n={n} />
-                  <h2 dir="auto" className="font-heading text-xl font-bold">{it.course.title}</h2>
+                  <div className="grow">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 dir="auto" className="font-heading text-xl font-bold">{it.course.title}</h2>
+                      {it.enrollment && !canViewContent(it.enrollment_status) ? (
+                        <EnrollmentBadge status={it.enrollment.status} />
+                      ) : (
+                        <span className="badge badge--accent transition-ui">
+                          {dashboardBadge(it.enrollment_status)}
+                        </span>
+                      )}
+                    </div>
+                    {it.course.book_title && (
+                      <p dir="auto" className="muted small">
+                        {str.bookPrefix} {it.course.book_title}
+                      </p>
+                    )}
+                    <p className="muted small num">
+                      <span dir="ltr">
+                        {it.ready_count} / {it.lesson_count}
+                      </span>{' '}
+                      دروس جاهزة
+                    </p>
+                    {!canViewContent(it.enrollment_status) && it.enrollment && (
+                      /* Ticket 22: one hint source for the dashboard and the
+                         status page — blocked never passes for "awaiting
+                         review". */
+                      <p className="small mt-2" style={{ color: 'var(--color-ink-2)' }}>
+                        {enrollmentStatusHint(it.enrollment.status)}
+                      </p>
+                    )}
+                  </div>
                 </div>
-                {it.course.book_title && <p dir="auto" className="muted-t text-sm">{it.course.book_title}</p>}
-                <p className="muted-t mt-1 text-xs">
-                  {it.ready_count} / {it.lesson_count} دروس جاهزة
-                </p>
-                <div className="mt-2">
-                  {it.enrollment && !canViewContent(it.enrollment_status) ? (
-                    <EnrollmentBadge status={it.enrollment.status} />
-                  ) : (
-                    <span className="badge-primary transition-ui inline-flex rounded-full px-3 py-1 text-xs font-bold">
-                      {dashboardBadge(it.enrollment_status)}
-                    </span>
-                  )}
-                </div>
-                {canViewContent(it.enrollment_status) ? (
-                  <Link
-                    to={`/courses/${it.course.id}`}
-                    className="btn-primary transition-ui mt-3 inline-block rounded-xl px-4 py-1.5"
-                  >
+                {canViewContent(it.enrollment_status) && (
+                  <Link to={`/courses/${it.course.id}`} className="btn-primary btn-sm transition-ui">
                     دخول السلسلة
                   </Link>
-                ) : (
-                  it.enrollment && (
-                    /* Ticket 22: one hint source for the dashboard and the
-                       status page — blocked never passes for "awaiting
-                       review". */
-                    <p className="muted-t mt-3 text-sm">
-                      {enrollmentStatusHint(it.enrollment.status)}
-                    </p>
-                  )
                 )}
               </li>
             ))}
@@ -235,8 +263,9 @@ export function DashboardPage() {
       </div>
       <Fab label={str.joinWithCode} icon="key" expanded onClick={() => setShowJoin(true)} />
       {showJoin && (
-        <Modal title={str.joinWithCode} onClose={() => setShowJoin(false)}>
+        <Modal title={str.joinDialogTitle} onClose={() => setShowJoin(false)} className="join-dialog">
           <JoinBox
+            onCancel={() => setShowJoin(false)}
             onJoined={() => {
               qc.invalidateQueries({ queryKey: ['dashboard'] })
               setShowJoin(false)

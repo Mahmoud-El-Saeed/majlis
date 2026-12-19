@@ -26,7 +26,6 @@ import { SearchBox } from '../components/SearchBox'
 import { Skeleton } from '../components/Skeleton'
 import { StarDivider } from '../components/Star8'
 import emptyLessons from '../assets/empty-lessons.svg'
-import lessonCover from '../assets/lesson-cover.svg'
 
 export function CoursePage() {
   const { id = '' } = useParams()
@@ -112,8 +111,22 @@ export function CoursePage() {
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pt-10 sm:px-6 lg:px-8">
-      {course.data && <h1 className="font-heading text-3xl font-bold">{course.data.title}</h1>}
-      <StarDivider />
+      {course.data && (
+        <div className="page-head">
+          <div>
+            <h1 className="page-title">{course.data.title}</h1>
+            {course.data.book_title && <p className="page-lede">{str.bookPrefix} {course.data.book_title}</p>}
+          </div>
+          {/* Ticket 04: owner/admin preview has no enrollment row, so
+              canView is false for them — a loaded course (backend can_view)
+              with no row means writer preview and keeps the chat link. */}
+          {(canView || (myEnrollment.data === null && !!course.data)) && (
+            <Link to={`/courses/${id}/chat`} className="nav-outline transition-ui clickable">
+              {str.askLessons}
+            </Link>
+          )}
+        </div>
+      )}
       {myEnrollment.isError && (
         <div className="card mt-4 rounded-2xl p-4 text-center" role="alert">
           <p>{str.enrollmentCheckFailed}</p>
@@ -134,47 +147,31 @@ export function CoursePage() {
           </Link>
         </div>
       )}
-      {/* Ticket 04: owner/admin preview has no enrollment row, so
-          canView is false for them — a loaded course (backend can_view)
-          with no row means writer preview and keeps the chat link. */}
-      {(canView || (myEnrollment.data === null && !!course.data)) && (
-        <div className="mt-4">
-          <Link
-            to={`/courses/${id}/chat`}
-            className="btn-secondary transition-ui inline-block rounded-xl px-4 py-1.5"
+      <div className="tabs" role="tablist" aria-label={`${str.lessons} / ${str.exams}`}>
+        {(
+          [
+            { key: 'lessons', label: str.lessons, count: lessons.data?.length ?? 0 },
+            { key: 'exams', label: str.exams, count: visibleExams.length },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            id={`tab-${t.key}`}
+            aria-controls={`${t.key}-panel`}
+            aria-selected={tab === t.key}
+            onClick={() => setTab(t.key)}
+            className={`tab transition-ui clickable${tab === t.key ? ' is-active' : ''}`}
           >
-            {str.askLessons}
-          </Link>
-        </div>
-      )}
-      <div className="mt-4" role="tablist" aria-label={`${str.lessons} / ${str.exams}`}>
-        <div className="flex gap-2">
-          {(
-            [
-              { key: 'lessons', label: str.lessons, count: lessons.data?.length ?? 0 },
-              { key: 'exams', label: str.exams, count: visibleExams.length },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.key}
-              onClick={() => setTab(t.key)}
-              className={`transition-ui clickable rounded-xl border px-4 py-1.5 font-bold ${
-                tab === t.key ? 'btn-primary' : ''
-              }`}
-              style={tab === t.key ? undefined : { borderColor: 'var(--border)' }}
-            >
-              {t.label} <span dir="ltr">({t.count})</span>
-            </button>
-          ))}
-        </div>
+            {t.label} <span dir="ltr" className="num">({t.count})</span>
+          </button>
+        ))}
       </div>
       {tab === 'lessons' ? (
-        <section aria-label="الدروس" role="tabpanel" className="mt-4">
+        <section aria-label="الدروس" role="tabpanel" id="lessons-panel" aria-labelledby="tab-lessons">
           {(lessons.data?.length ?? 0) > 0 && (
-            <div className="mb-2">
+            <div className="field-group search-box">
               <SearchBox value={lessonQuery} onChange={setLessonQuery} placeholder={str.searchLessonsPlaceholder} />
             </div>
           )}
@@ -191,60 +188,57 @@ export function CoursePage() {
             </div>
           )}
           {lessons.data && lessons.data.length > 0 && visibleLessons.length === 0 && (
-            <p className="muted-t mt-2 text-center text-sm">{str.noResults}</p>
+            <p className="search-empty">{str.noResults}</p>
           )}
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="row-list mt-4">
             {visibleLessons.map(({ lesson: l, n }) => (
-              <li key={l.id} className="card arch arch-frame overflow-hidden">
-                <div className="arch-img m-3 mb-0">
-                  <img src={lessonCover} alt={`غلاف ${l.title}`} className="h-32 w-full object-cover" />
-                </div>
-                <div className="p-4">
-                  <div className="flex items-center gap-2">
-                    <NumberBadge n={n} />
-                    <h3 dir="auto" className="font-heading font-bold">{l.title}</h3>
-                  </div>
-                  {l.description && <p dir="auto" className="muted-t mt-1 text-sm">{l.description}</p>}
-                  {showPages && (l.pages_from != null || l.pages_to != null) && (
-                    <p className="muted-t text-xs" dir="ltr">
-                      {l.pages_from ?? '?'} – {l.pages_to ?? '?'}
-                    </p>
-                  )}
-                  <div className="mt-1">
-                    <LessonBadge status={l.status} />
-                  </div>
-                  {canView && l.status === 'ready' ? (
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <Link
-                        to={`/lessons/${l.id}`}
-                        className="btn-primary transition-ui inline-block rounded-xl px-4 py-1.5"
-                      >
-                        استمع
-                      </Link>
-                      {(examsByLesson.get(l.id) ?? []).map(({ exam: ex }) => (
-                        <Link
-                          key={ex.id}
-                          to={`/exams/${ex.id}`}
-                          className="btn-secondary transition-ui inline-block rounded-xl px-4 py-1.5"
-                        >
-                          {str.lessonExam}
-                        </Link>
-                      ))}
+              <li key={l.id}>
+                <div className="flex items-start gap-4 row-main">
+                  <NumberBadge n={n} />
+                  <div className="grow">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 dir="auto" className="font-heading font-bold">{l.title}</h3>
+                      <LessonBadge status={l.status} />
                     </div>
-                  ) : (
-                    <p className="muted-t mt-2 text-sm">
-                      {canView ? 'الدرس يُجهّز…' : 'المحتوى للأعضاء المقبولين فقط'}
-                    </p>
-                  )}
+                    {l.description && <p dir="auto" className="muted small">{l.description}</p>}
+                    {showPages && (l.pages_from != null || l.pages_to != null) && (
+                      <p className="muted tiny num">
+                        {str.pagesWord}{' '}
+                        <span dir="ltr">
+                          {l.pages_from ?? '?'} – {l.pages_to ?? '?'}
+                        </span>
+                      </p>
+                    )}
+                  </div>
                 </div>
+                {canView && l.status === 'ready' ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link to={`/lessons/${l.id}`} className="btn-primary btn-sm transition-ui">
+                      {str.listen}
+                    </Link>
+                    {(examsByLesson.get(l.id) ?? []).map(({ exam: ex }) => (
+                      <Link
+                        key={ex.id}
+                        to={`/exams/${ex.id}`}
+                        className="btn-secondary btn-sm transition-ui"
+                      >
+                        {str.lessonExam}
+                      </Link>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="muted small">
+                    {canView ? 'الدرس يُجهّز…' : 'المحتوى للأعضاء المقبولين فقط'}
+                  </p>
+                )}
               </li>
             ))}
           </ul>
         </section>
       ) : (
-        <section aria-label="الاختبارات" role="tabpanel" className="mt-4">
+        <section aria-label="الاختبارات" role="tabpanel" id="exams-panel" aria-labelledby="tab-exams">
           {(studentExams.data?.length ?? 0) > 0 && (
-            <div className="mb-2">
+            <div className="field-group search-box">
               <SearchBox value={examQuery} onChange={setExamQuery} placeholder={str.searchExamsPlaceholder} />
             </div>
           )}
@@ -257,34 +251,38 @@ export function CoursePage() {
             <p className="muted-t text-sm">الاختبارات للأعضاء المقبولين فقط</p>
           )}
           {studentExams.data && studentExams.data.length > 0 && visibleExams.length === 0 && (
-            <p className="muted-t mt-2 text-center text-sm">{str.noResults}</p>
+            <p className="search-empty">{str.noResults}</p>
           )}
-          <ul className="grid gap-3">
+          <ul className="row-list mt-4">
             {visibleExams.map(({ exam: ex, n }) => {
               return (
-                <li key={ex.id} className="card rounded-2xl p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                <li key={ex.id}>
+                  <div className="row-main">
+                    <div className="flex flex-wrap items-center gap-2">
                       <NumberBadge n={n} />
                       <h3 dir="auto" className="font-heading font-bold">{ex.title}</h3>
+                      <WindowBadge status={ex.window_status} />
                     </div>
-                    <WindowBadge status={ex.window_status} />
-                  </div>
-                  <p className="muted-t text-xs">
-                    محاولات متبقية: <span dir="ltr">{ex.attempts_left}</span> · المدة:{' '}
-                    <span dir="ltr">{ex.duration_minutes ?? '—'}</span> دقيقة
-                  </p>
-                  {ex.last_score !== null && ex.last_score !== undefined && isScoreVisible(ex.show_result, true) && (
-                    <p className="mt-1 text-sm">
-                      آخر درجة: <span dir="ltr">{ex.last_score}</span>
+                    <p className="muted small">
+                      محاولات متبقية: <span dir="ltr">{ex.attempts_left}</span> · المدة:{' '}
+                      <span dir="ltr">{ex.duration_minutes ?? '—'}</span> دقيقة
                     </p>
-                  )}
-                  <Link
-                    to={`/exams/${ex.id}`}
-                    className="btn-primary transition-ui mt-2 inline-block rounded-xl px-4 py-1.5"
-                  >
-                    {ex.has_in_progress ? str.resumeExam : str.enterExam}
-                  </Link>
+                    {ex.last_score !== null && ex.last_score !== undefined && isScoreVisible(ex.show_result, true) && (
+                      <p className="mt-1 text-sm">
+                        آخر درجة: <span dir="ltr">{ex.last_score}</span>
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link to={`/exams/${ex.id}`} className="btn-primary btn-sm transition-ui">
+                      {ex.has_in_progress ? str.resumeExam : str.enterExam}
+                    </Link>
+                    {(ex.window_status === 'open' || ex.attempts_used > 0) && (
+                      <Link to={`/exams/${ex.id}/mine`} className="btn-secondary btn-sm transition-ui">
+                        {str.myAttempts}
+                      </Link>
+                    )}
+                  </div>
                 </li>
               )
             })}
@@ -304,24 +302,20 @@ function CourseFiles({ courseId }: { courseId: string }) {
   })
   if (list.isPending || list.isError || !list.data?.length) return null
   return (
-    <section aria-label="ملفات السلسلة" className="mt-6">
-      <h2 className="font-heading mb-2 text-xl font-bold">ملفات السلسلة</h2>
-      <ul className="grid gap-2">
+    <section aria-label="ملفات السلسلة" className="mt-8">
+      <h2 className="section-title" id="course-files-title">ملفات السلسلة</h2>
+      <ul className="row-list">
         {list.data.filter((a) => a.has_file).map((a) => (
-          <li key={a.id} className="card flex flex-wrap items-center justify-between gap-2 rounded-2xl p-4">
-            <div>
-              <p className="font-bold">
-                {a.title}{' '}
-                {a.is_main_book && (
-                  <span className="rounded-full border px-2 py-0.5 text-xs" style={{ borderColor: 'var(--gold)' }}>
-                    الكتاب الأساسي
-                  </span>
-                )}
-              </p>
-              {a.description && <p className="muted-t text-sm">{a.description}</p>}
+          <li key={a.id}>
+            <div className="grow" style={{ minWidth: 'min(100%, 320px)' }}>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-heading font-bold">{a.title}</h3>
+                {a.is_main_book && <span className="badge badge--warn">الكتاب الأساسي</span>}
+              </div>
+              {a.description && <p className="muted small">{a.description}</p>}
             </div>
-            <button type="button" onClick={() => openAttachmentFile('course', a.id)} className="btn-secondary transition-ui rounded-xl px-4 py-1.5">
-              فتح
+            <button type="button" onClick={() => openAttachmentFile('course', a.id)} className="btn-secondary btn-sm transition-ui">
+              {str.openFile}
             </button>
           </li>
         ))}
@@ -339,20 +333,22 @@ function Attachments({ courseId, lessonId }: { courseId: string; lessonId: strin
   if (list.isPending) return <div className="skeleton mt-3 h-10 rounded-xl" aria-label="جار التحميل" />
   if (list.isError || !list.data?.length) return null
   return (
-    <ul className="mt-3 grid gap-2">
-      {list.data.filter((a) => a.has_file).map((a) => (
-        <li key={a.id} className="card flex items-center justify-between gap-2 rounded-xl p-3 text-sm">
-          <span>{a.title}</span>
-          <button
-            type="button"
-            onClick={() => openAttachmentFile('lesson', a.id)}
-            className="btn-secondary transition-ui shrink-0 rounded-lg px-4 py-1 text-xs font-bold"
-          >
-            فتح
-          </button>
-        </li>
-      ))}
-    </ul>
+    <section aria-label="مرفقات الدرس">
+      <ul className="attachment-list">
+        {list.data.filter((a) => a.has_file).map((a) => (
+          <li key={a.id} className="attachment-card">
+            <span>{a.title}</span>
+            <button
+              type="button"
+              onClick={() => openAttachmentFile('lesson', a.id)}
+              className="attachment-open transition-ui clickable"
+            >
+              {str.openFile}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -395,15 +391,15 @@ export function LessonPage() {
       {lesson.data && (
         <>
           {lesson.data.course_id && (
-            <Link to={`/courses/${lesson.data.course_id}`} className="text-sm underline">
+            <Link to={`/courses/${lesson.data.course_id}`} className="link small">
               → عودة إلى السلسلة
             </Link>
           )}
-          <h1 className="font-heading mt-1 text-2xl font-bold">{lesson.data.title}</h1>
-          {lesson.data.description && <p className="muted-t mt-1 text-sm">{lesson.data.description}</p>}
-          <div className="mt-2 flex flex-wrap items-center gap-2">
+          <h1 className="page-title mt-3">{lesson.data.title}</h1>
+          {lesson.data.description && <p className="page-lede">{lesson.data.description}</p>}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
             <LessonBadge status={lesson.data.status} />
-            <span className="muted-t text-xs" data-testid="transcription-status">
+            <span className="pill" data-testid="transcription-status">
               {transcriptionStatusAr(lesson.data.transcription_status)}
             </span>
             {lesson.data.transcription_status === 'failed' && lesson.data.can_manage && (
@@ -430,15 +426,18 @@ export function LessonPage() {
               </>
             )}
             {showPages && (lesson.data.pages_from != null || lesson.data.pages_to != null) && (
-              <p className="muted-t text-sm" dir="ltr">
-                صفحات {lesson.data.pages_from ?? '?'} – {lesson.data.pages_to ?? '?'}
-              </p>
+              <span className="pill">
+                {str.pagesWord}{' '}
+                <span dir="ltr">
+                  {lesson.data.pages_from ?? '?'} – {lesson.data.pages_to ?? '?'}
+                </span>
+              </span>
             )}
           </div>
           {/* Title lives in the page h1 above — the cassette shows Side-A only. */}
-          {/* Roomy outer arch (p-8) so the outer frame clearly dominates the
+          {/* Roomy outer arch so the outer frame clearly dominates the
               smaller inner cassette arch instead of hugging it. */}
-          <div className="card arch mt-4 p-6 sm:p-8">
+          <div className="card arch lesson-arch">
             {lesson.data.status === 'ready' ? (
               <AudioPlayer
                 key={id}

@@ -195,9 +195,15 @@ describe('exam taking (ticket 20)', () => {
 
     expect(await screen.findByText('اختبار الوحدة الأولى')).toBeInTheDocument()
     const card = screen.getByText('وصف الاختبار').closest('div')!
-    expect(card).toHaveTextContent('المدة: 30 دقيقة')
-    expect(card).toHaveTextContent('الأسئلة: 3')
-    expect(card).toHaveTextContent('محاولاتك: 1 / 2')
+    // Ticket 02: intro meta renders as stat cards (value + label).
+    const stats = card.querySelectorAll('.stat')
+    expect(stats).toHaveLength(3)
+    expect(stats[0]).toHaveTextContent('30')
+    expect(stats[0]).toHaveTextContent('المدة: دقيقة')
+    expect(stats[1]).toHaveTextContent('3')
+    expect(stats[1]).toHaveTextContent('الأسئلة')
+    expect(stats[2]).toHaveTextContent('1 / 2')
+    expect(stats[2]).toHaveTextContent('محاولاتك')
     expect(screen.getByText('مفتوح')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'محاولاتي' })).toHaveAttribute(
       'href',

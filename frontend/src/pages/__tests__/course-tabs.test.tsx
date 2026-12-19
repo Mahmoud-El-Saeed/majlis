@@ -65,6 +65,21 @@ function stubCourse(enrollmentStatus = 'approved') {
               has_in_progress: true,
               last_score: null,
             },
+            {
+              id: 'E3',
+              course_id: 'C1',
+              lesson_id: null,
+              title: 'اختبار قادم',
+              attempts_limit: 1,
+              duration_minutes: 20,
+              pass_score: 50,
+              show_result: 'immediate',
+              attempts_used: 0,
+              attempts_left: 1,
+              window_status: 'upcoming',
+              has_in_progress: false,
+              last_score: null,
+            },
           ]),
           { status: 200 },
         )
@@ -144,6 +159,26 @@ describe('course lessons/exams tabs', () => {
       'href',
       '/exams/E1',
     )
+  })
+
+  it('ticket 02: exam rows link to the student attempts page', async () => {
+    stubCourse()
+    renderCourse()
+    fireEvent.click(await screen.findByRole('tab', { name: /الاختبارات/ }))
+
+    const row = (await screen.findByText('اختبار عام')).closest('li')!
+    expect(within(row).getByRole('link', { name: 'محاولاتي' })).toHaveAttribute(
+      'href',
+      '/exams/E2/mine',
+    )
+    const lessonExamRow = screen.getByText('اختبار الدرس').closest('li')!
+    expect(within(lessonExamRow).getByRole('link', { name: 'محاولاتي' })).toHaveAttribute(
+      'href',
+      '/exams/E1/mine',
+    )
+    // Upcoming exams (no attempts yet) get no attempts link — preview parity.
+    const upcomingRow = screen.getByText('اختبار قادم').closest('li')!
+    expect(within(upcomingRow).queryByRole('link', { name: 'محاولاتي' })).toBeNull()
   })
 
   it('ticket 04: viewers get the chat entry link', async () => {

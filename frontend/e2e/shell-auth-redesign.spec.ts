@@ -1,18 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
-import { json } from './support/http'
+import { installAnonApi } from './support/http'
 
 // Hallmark ticket 01 browser checks: the sticky masthead (brand lockup +
 // utility-slot theme toggle above the navigation on small screens), the
 // single-column auth cards, and the opposite-side password pill — at
 // phone, tablet, and desktop widths, with no horizontal overflow and no
 // console errors. The API is mocked anon (no backend needed).
-
-async function installAnonApi(page: Page): Promise<void> {
-  await page.route('**/api/v1/**', async (route) => {
-    if (route.request().method() === 'OPTIONS') return json(route, null, 204)
-    return json(route, { detail: 'Unauthorized' }, 401)
-  })
-}
 
 async function expectNoHorizontalScroll(page: Page): Promise<void> {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)

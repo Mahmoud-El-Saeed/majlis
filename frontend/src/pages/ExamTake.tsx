@@ -283,19 +283,26 @@ export function ExamTakePage() {
                 <p className="muted-t">{examData.description || str.examNoDescription}</p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <WindowBadge status={examData.window_status} />
-                  <span className="muted-t">
-                    {str.examDurationLabel}: <span dir="ltr">{examData.duration_minutes ?? '—'}</span>{' '}
-                    {str.examMinutesUnit}
-                  </span>
-                  <span className="muted-t">
-                    {str.examQuestionsLabel}: <span dir="ltr">{examData.questions_count}</span>
-                  </span>
-                  <span className="muted-t">
-                    {str.examYourAttemptsLabel}: <span dir="ltr">{examData.attempts_used}</span> /{' '}
-                    <span dir="ltr">{examData.attempts_limit}</span>
-                  </span>
                 </div>
-                <Link to={`/exams/${id}/mine`} className="mt-2 inline-block text-sm underline">
+                <div className="stat-row mt-4">
+                  <div className="stat">
+                    <div className="stat__value" dir="ltr">{examData.duration_minutes ?? '—'}</div>
+                    <div className="stat__label">
+                      {str.examDurationLabel}: {str.examMinutesUnit}
+                    </div>
+                  </div>
+                  <div className="stat">
+                    <div className="stat__value" dir="ltr">{examData.questions_count}</div>
+                    <div className="stat__label">{str.examQuestionsLabel}</div>
+                  </div>
+                  <div className="stat">
+                    <div className="stat__value" dir="ltr">
+                      {examData.attempts_used} / {examData.attempts_limit}
+                    </div>
+                    <div className="stat__label">{str.examYourAttemptsLabel}</div>
+                  </div>
+                </div>
+                <Link to={`/exams/${id}/mine`} className="link small mt-3 inline-block">
                   {str.myAttempts}
                 </Link>
               </div>

@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { CORS_HEADERS, json } from './support/http'
+import { silentWav } from './support/media'
 
 // Ticket 04: per-course chat at the browser seam. The fake API returns
 // the exact payloads the backend sends; no server or provider needed.
@@ -29,25 +30,6 @@ const LESSON = {
 const VTT =
   'WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nأول\n\n00:00:02.000 --> 00:00:03.500\nثاني\n'
 
-function silentWav(seconds = 5): Buffer {
-  const rate = 8000
-  const samples = rate * seconds
-  const buf = Buffer.alloc(44 + samples * 2)
-  buf.write('RIFF', 0)
-  buf.writeUInt32LE(36 + samples * 2, 4)
-  buf.write('WAVE', 8)
-  buf.write('fmt ', 12)
-  buf.writeUInt32LE(16, 16)
-  buf.writeUInt16LE(1, 20)
-  buf.writeUInt16LE(1, 22)
-  buf.writeUInt32LE(rate, 24)
-  buf.writeUInt32LE(rate * 2, 28)
-  buf.writeUInt16LE(2, 32)
-  buf.writeUInt16LE(16, 34)
-  buf.write('data', 36)
-  buf.writeUInt32LE(samples * 2, 40)
-  return buf
-}
 
 type ChatOpts = {
   chatEnabled?: boolean
@@ -73,7 +55,7 @@ const STORED_SESSION = {
 
 async function installApi(page: Page, opts: ChatOpts = {}) {
   await page.route('https://media.test/**', (route) =>
-    route.fulfill({ status: 200, contentType: 'audio/wav', body: silentWav() }),
+    route.fulfill({ status: 200, contentType: 'audio/wav', body: silentWav(5) }),
   )
   await page.addInitScript(() => localStorage.setItem('mj_access', 'e2e-token'))
   await page.route('**/api/v1/**', async (route: Route) => {

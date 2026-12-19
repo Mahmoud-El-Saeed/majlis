@@ -5,6 +5,7 @@ Single-context repo. Use these terms exactly as defined; do not drift to synonym
 ## Core concepts
 
 - **Course = lesson series (سلسلة دروس):** one topic taught by the sheikh across lessons, optionally built around a single book. The top-level container students join. Kind (book-based vs general) is fixed at creation and derived from whether a book name was stored — no separate kind field.
+- **Circle (حلقة):** the sheikh's private circle as presented to visitors — one sheikh with his joined students around a course. Students enter a circle with its join code and the sheikh's approval; the container joined remains the Course above.
 - **Book:** at most one named book per course. A series spanning several books is a general (bookless) course. A book-based course never loses its book name; a general course never gains one.
 - **Lesson = one recording session (درس / تسجيل):** one audio recording plus an optional description. Has title, date, optional pages range, one audio file, two transcript texts.
 - **Pages range:** optional per lesson, shown only for book-based courses. Books are not pre-split into chapters; where present, the range is the structure.

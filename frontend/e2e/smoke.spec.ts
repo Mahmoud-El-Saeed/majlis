@@ -10,7 +10,7 @@ test('shell: RTL home with Andalusian hero + auth routes', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar')
   await expect(page.getByRole('heading', { name: /مجلس/ }).first()).toBeVisible()
-  await expect(page.getByText('الحلقة الخاصة').first()).toBeVisible()
+  await expect(page.getByText('منصة عربية لحلقات العلم').first()).toBeVisible()
 
   await page.goto('/login')
   await expect(page.getByLabel('البريد الإلكتروني')).toBeVisible()

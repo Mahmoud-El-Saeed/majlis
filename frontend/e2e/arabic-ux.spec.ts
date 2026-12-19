@@ -198,7 +198,7 @@ for (const [viewport, width, height] of VIEWPORTS) {
       await page.goto('/dashboard')
       await page.getByRole('button', { name: 'انضم برمز السلسلة' }).click()
       await page.getByLabel('الرمز').fill(code)
-      await page.getByRole('button', { name: 'انضم', exact: true }).click()
+      await page.getByRole('button', { name: 'إرسال طلب الانضمام', exact: true }).click()
 
       const alert = page.getByRole('alert')
       await expect(alert).toHaveText(ARABIC[detail])

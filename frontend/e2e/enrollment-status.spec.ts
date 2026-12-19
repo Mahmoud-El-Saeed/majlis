@@ -219,7 +219,7 @@ test('join form collects name (when the account has none) + phone + note', async
   await page.getByLabel('الهاتف (اختياري)').fill('0551234567')
   await page.getByLabel('ملاحظة للشيخ (اختياري)').fill('أسمع وكأنني في الحلقة')
 
-  await page.getByRole('button', { name: 'انضم', exact: true }).click()
+  await page.getByRole('button', { name: 'إرسال طلب الانضمام', exact: true }).click()
 
   expect(capture.joinBody).toEqual({
     code: 'JOINCODE',
@@ -244,7 +244,7 @@ test('existing accounts keep their shown name and still send phone + note', asyn
   await page.getByLabel('ملاحظة للشيخ (اختياري)').fill('ملاحظة موجودة')
   await page.getByLabel('الرمز').fill('EXISTING')
 
-  await page.getByRole('button', { name: 'انضم', exact: true }).click()
+  await page.getByRole('button', { name: 'إرسال طلب الانضمام', exact: true }).click()
 
   expect(capture.joinBody).toEqual({
     code: 'EXISTING',

@@ -253,11 +253,14 @@ test('mocked: reloading mid-exam reopens the same attempt — saved answer, runn
 
   await page.goto(`/exams/${EXAM_ID}`)
 
-  // The intro card: title, duration, question count, attempts used/limit.
+  // The intro card: title, stat cards (duration, questions, attempts), badge.
   await expect(page.getByRole('heading', { name: EXAM_TITLE })).toBeVisible()
-  await expect(page.getByText(/المدة:\s*30/)).toBeVisible()
-  await expect(page.getByText(/الأسئلة:\s*1/)).toBeVisible()
-  await expect(page.getByText(/محاولاتك:\s*0\s*\/\s*2/)).toBeVisible()
+  await expect(page.locator('.stat__value').nth(0)).toHaveText('30')
+  await expect(page.getByText('المدة: دقيقة')).toBeVisible()
+  await expect(page.locator('.stat__value').nth(1)).toHaveText('1')
+  await expect(page.getByText('الأسئلة', { exact: true })).toBeVisible()
+  await expect(page.locator('.stat__value').nth(2)).toHaveText('0 / 2')
+  await expect(page.getByText('محاولاتك', { exact: true })).toBeVisible()
   await expect(page.getByText('مفتوح')).toBeVisible()
 
   const start = page.getByRole('button', { name: 'بدء المحاولة' })

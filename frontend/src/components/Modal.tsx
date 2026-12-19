@@ -4,10 +4,13 @@ export function Modal({
   title,
   onClose,
   children,
+  className = '',
 }: {
   title: string
   onClose: () => void
   children: React.ReactNode
+  /** Extra panel classes (e.g. join-dialog for the ticket-02 join modal). */
+  className?: string
 }) {
   const panelRef = useRef<HTMLDivElement>(null)
 
@@ -66,7 +69,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="card relative max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl p-5 shadow-xl outline-none"
+        className={`card relative max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl p-5 shadow-xl outline-none ${className}`}
       >
         <div className="mb-3 flex items-center justify-between gap-2">
           <h2 className="font-heading text-xl font-bold">{title}</h2>

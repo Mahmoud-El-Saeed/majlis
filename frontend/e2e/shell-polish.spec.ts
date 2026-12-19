@@ -158,7 +158,7 @@ for (const width of [320, 390]) {
     await installFakeApi(page, 'student')
     await page.goto('/')
 
-    await expect(page.getByRole('link', { name: 'إلى لوحتك', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'إلى لوحتك', exact: true }).first()).toBeVisible()
     await expect(page.getByRole('link', { name: 'حساب جديد' })).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'تسجيل الدخول' })).toHaveCount(0)
     await expectNoHorizontalScroll(page)
